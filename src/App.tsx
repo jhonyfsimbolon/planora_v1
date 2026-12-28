@@ -401,10 +401,10 @@ function Dashboard({ tasks, projects, users }: { tasks: Task[]; projects: Projec
   const critical = filtered.filter(t => t.priority === 'Critical' && t.status !== 'Done').length
   const statusData = statusList.map(s => ({ name: s, value: filtered.filter(t => t.status === s).length }))
   const priorityData = priorityList.map(p => ({ name: p, value: filtered.filter(t => t.priority === p).length }))
-  const workload = users.filter(u => u.role !== 'admin').map(u => {
+  const workload = users.filter(u => u.role !== 'admin' && u.is_active).map(u => {
     const own = filtered.filter(t => t.owner_id === u.id)
     return { name: u.name.split(' ')[0], ...Object.fromEntries(statusList.map(s => [s, own.filter(t => t.status === s).length])) }
-  })
+  }).filter(user => statusList.some(status => Number((user as Record<string, unknown>)[status]) > 0))
   const trend = buildCompletionTrend(filtered)
   return <>
     <PageHead title="Dashboard" subtitle="Ringkasan progres kerja dan beban tim." action={<div className="dashboard-filters">
@@ -1007,7 +1007,7 @@ function ReportsPage({ tasks, projects, users, batches, savedViews, setSavedView
     const completion = projectTasks.length ? Math.round(done / projectTasks.length * 100) : 0
     const statusData = statusList.map(status => ({ status, count: projectTasks.filter(t => t.status === status).length }))
     const priorityData = priorityList.map(priority => ({ priority, count: projectTasks.filter(t => t.priority === priority).length }))
-    const workload = users.filter(u => u.role !== 'admin').map(user => {
+    const workload = users.filter(u => u.role !== 'admin' && u.is_active).map(user => {
       const owned = projectTasks.filter(t => t.owner_id === user.id)
       return { name: user.name, counts: statusList.map(status => owned.filter(t => t.status === status).length), total: owned.length }
     }).filter(item => item.total > 0)
