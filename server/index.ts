@@ -2,6 +2,8 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cors from 'cors'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import helmet from 'helmet'
+import rateLimit from 'express-rate-limit'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { PrismaPg } from '@prisma/adapter-pg'
@@ -22,10 +24,29 @@ interface AuthRequest extends Request {
 }
 
 const app = express()
-app.use(cors({ origin: true }))
+app.disable('x-powered-by')
+app.use(helmet())
+app.use(cors({
+  origin: (origin, callback) => {
+    const allowed = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(value => value.trim())
+    callback(null, !origin || allowed.includes(origin))
+  },
+  credentials: true,
+}))
 app.use(express.json())
 
-const jwtSecret = process.env.JWT_SECRET || 'planora-dev-secret-change-in-production'
+const jwtSecret = process.env.JWT_SECRET
+if (!jwtSecret && process.env.NODE_ENV === 'production') {
+  throw new Error('JWT_SECRET wajib diset pada production.')
+}
+const resolvedJwtSecret = jwtSecret || 'planora-dev-secret-change-in-production'
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Terjadi terlalu banyak percobaan login. Coba lagi nanti.' },
+})
 const jsonStore = resolve('server/data/users.json')
 const seedUsers: AuthUser[] = [
   { id: 'u1', name: 'Nadia Admin', email: 'admin@planora.local', role: 'admin', password_hash: bcrypt.hashSync('Admin123!', 10), is_active: true, must_change_password: false },
@@ -160,7 +181,7 @@ const authenticate = async (req: AuthRequest, res: Response, next: NextFunction)
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
   if (!token) return res.status(401).json({ error: 'Token diperlukan.' })
   try {
-    const payload = jwt.verify(token, jwtSecret) as { sub: string }
+    const payload = jwt.verify(token, resolvedJwtSecret) as { sub: string }
     const user = await repository.findById(payload.sub)
     if (!user || !user.is_active) return res.status(401).json({ error: 'Sesi tidak valid.' })
     req.user = user
@@ -177,13 +198,13 @@ const requireRole = (...roles: Role[]) => (req: AuthRequest, res: Response, next
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, storage: prisma ? 'postgresql' : 'json' }))
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body as { email?: string; password?: string }
   const user = email ? await repository.findByEmail(email.trim()) : undefined
   if (!user || !user.is_active || !password || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(401).json({ error: 'Email atau password salah, atau akun dinonaktifkan.' })
   }
-  const token = jwt.sign({ role: user.role }, jwtSecret, { subject: user.id, expiresIn: '8h' })
+  const token = jwt.sign({ role: user.role }, resolvedJwtSecret, { subject: user.id, expiresIn: '8h' })
   res.json({ token, user: publicUser(user) })
 })
 

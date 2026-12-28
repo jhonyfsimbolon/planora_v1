@@ -15,7 +15,7 @@ import {
 import type { DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import * as XLSX from 'xlsx'
+import * as XLSX from '@e965/xlsx'
 import Papa from 'papaparse'
 import './App.css'
 
