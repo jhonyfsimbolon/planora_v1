@@ -232,6 +232,9 @@ tbody tr:hover { background:#fafbff }
 .reset-filter { align-self:end }
 .filter-count { color:#64748b;font-size:11px;align-self:center }
 .saved-view-select { min-width:130px }
+.bulk-toolbar { display:flex;align-items:center;gap:10px;background:#f0efff;border:1px solid #d8d5ff;border-radius:10px;padding:12px;margin-bottom:14px }
+.bulk-toolbar b { color:#5548ce;font-size:12px;margin-right:auto }
+.bulk-toolbar select { border:1px solid var(--border);border-radius:8px;padding:8px;background:#fff;color:#334155 }
 .project-dashboard .page-head { display:none }
 .tabs { display:flex;gap:5px;border-bottom:1px solid var(--border);margin-bottom:16px }
 .tabs button { border:0;background:none;padding:12px 14px;color:#64748b;font-size:12px;border-bottom:2px solid transparent }

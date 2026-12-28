@@ -382,6 +382,9 @@ function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects
   const [projectModal, setProjectModal] = useState<Project | 'new' | null>(null)
   const [duplicateProject, setDuplicateProject] = useState<Project | null>(null)
   const [taskModal, setTaskModal] = useState(false)
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([])
+  const [bulkAction, setBulkAction] = useState<'status' | 'owner' | 'priority'>('status')
+  const [bulkValue, setBulkValue] = useState('To Do')
   const [query, setQuery] = useState('')
   const projectTasks = tasks.filter(t => t.project_id === projectId && t.title.toLowerCase().includes(query.toLowerCase()))
   const selectedProjectTasks = tasks.filter(t => t.project_id === projectId)
@@ -496,6 +499,20 @@ function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects
     setTaskModal(false)
     notify(`${task.task_key} berhasil dibuat`)
   }
+  const toggleSelectedTask = (id: string) => {
+    setSelectedTaskIds(v => v.includes(id) ? v.filter(item => item !== id) : [...v, id])
+  }
+  const applyBulkAction = () => {
+    if (!selectedTaskIds.length || !bulkValue) return
+    setTasks(v => v.map(task => {
+      if (!selectedTaskIds.includes(task.id)) return task
+      if (bulkAction === 'status') return changeTaskStatus(task, bulkValue as Status, new Date().toISOString(), currentUser.name)
+      if (bulkAction === 'owner') return { ...task, owner_id: bulkValue || undefined }
+      return { ...task, priority: bulkValue as Priority }
+    }))
+    notify(`${selectedTaskIds.length} task berhasil diperbarui`)
+    setSelectedTaskIds([])
+  }
   return <>
     <PageHead title="Projects / Kanban" subtitle="Kelola pekerjaan dan pantau progres setiap proyek." action={currentUser.role !== 'member' ? <div className="page-actions"><button className="secondary" onClick={() => setTaskModal(true)}><Plus size={17} />Tambah Task</button><button className="primary" onClick={() => setProjectModal('new')}><Plus size={17} />Proyek Baru</button></div> : undefined} />
     <div className="project-toolbar">
@@ -505,10 +522,23 @@ function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects
       <button className="secondary" onClick={saveProjectView}><Settings size={15} />Simpan View</button>
       <div className="segmented"><button className={view === 'dashboard' ? 'active' : ''} onClick={() => setView('dashboard')}><LayoutDashboard size={16} />Dashboard</button><button className={view === 'board' ? 'active' : ''} onClick={() => setView('board')}><FolderKanban size={16} />Board</button><button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')}><List size={16} />List</button>{currentUser.role !== 'member' && <button className={view === 'manage' ? 'active' : ''} onClick={() => setView('manage')}><Settings size={16} />Kelola</button>}</div>
     </div>
+    {currentUser.role !== 'member' && selectedTaskIds.length > 0 && <div className="bulk-toolbar">
+      <b>{selectedTaskIds.length} task dipilih</b>
+      <select value={bulkAction} onChange={e => {
+        const action = e.target.value as 'status' | 'owner' | 'priority'
+        setBulkAction(action)
+        setBulkValue(action === 'status' ? 'To Do' : action === 'priority' ? 'Medium' : '')
+      }}><option value="status">Ubah Status</option><option value="owner">Ubah Owner</option><option value="priority">Ubah Priority</option></select>
+      {bulkAction === 'status' && <select value={bulkValue} onChange={e => setBulkValue(e.target.value)}>{statusList.map(s => <option key={s}>{s}</option>)}</select>}
+      {bulkAction === 'owner' && <select value={bulkValue} onChange={e => setBulkValue(e.target.value)}><option value="">Unassigned</option>{users.filter(u => u.is_active).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
+      {bulkAction === 'priority' && <select value={bulkValue} onChange={e => setBulkValue(e.target.value)}>{priorityList.map(p => <option key={p}>{p}</option>)}</select>}
+      <button className="primary" onClick={applyBulkAction}>Terapkan</button>
+      <button className="secondary" onClick={() => setSelectedTaskIds([])}>Batal</button>
+    </div>}
     {view === 'dashboard' ? <div className="project-dashboard"><Dashboard tasks={selectedProjectTasks} projects={projects.filter(p => p.id === projectId)} users={users} /></div> :
       view === 'manage' ? <div className="table-card"><table><thead><tr><th>Proyek</th><th>Description</th><th>Key</th><th>Total Task</th><th>Dibuat</th><th>Aksi</th></tr></thead><tbody>{projects.map(p => <tr key={p.id}><td><b>{p.name}</b></td><td className="description-cell">{p.description || '—'}</td><td><span className="key-chip">{p.key_prefix}</span></td><td>{tasks.filter(t => t.project_id === p.id).length}</td><td>{p.created_at}</td><td><div className="row-actions"><button className="secondary" onClick={() => setProjectModal(p)}>Edit</button><button className="secondary" onClick={() => setDuplicateProject(p)}><Copy size={14} />Duplicate</button><button className="danger-text" onClick={() => deleteProject(p)}>Hapus</button></div></td></tr>)}</tbody></table></div> :
       view === 'board' ? <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}><div className="kanban">{statusList.map(status => <KanbanColumn key={status} status={status} tasks={projectTasks.filter(t => t.status === status)} users={users} onTaskClick={onTaskClick} />)}</div></DndContext> :
-      <div className="table-card"><table><thead><tr><th>Task</th><th>Project</th><th>Owner</th><th>Priority</th><th>Status</th><th>Due Date</th></tr></thead><tbody>{projectTasks.map(t => <tr key={t.id} onClick={() => onTaskClick(t)}><td><b>{t.task_key}</b><span>{t.title}</span></td><td>{projects.find(p => p.id === t.project_id)?.name}</td><td>{users.find(u => u.id === t.owner_id)?.name || 'Unassigned'}</td><td><Badge text={t.priority} kind="priority" /></td><td><Badge text={t.status} kind="status" /></td><td>{t.due_date}</td></tr>)}</tbody></table></div>}
+      <div className="table-card"><table><thead><tr>{currentUser.role !== 'member' && <th><input type="checkbox" aria-label="Pilih semua task" checked={projectTasks.length > 0 && projectTasks.every(t => selectedTaskIds.includes(t.id))} onChange={e => setSelectedTaskIds(e.target.checked ? projectTasks.map(t => t.id) : [])} /></th>}<th>Task</th><th>Project</th><th>Owner</th><th>Priority</th><th>Status</th><th>Due Date</th></tr></thead><tbody>{projectTasks.map(t => <tr key={t.id} onClick={() => onTaskClick(t)}>{currentUser.role !== 'member' && <td><input type="checkbox" checked={selectedTaskIds.includes(t.id)} onClick={e => e.stopPropagation()} onChange={() => toggleSelectedTask(t.id)} /></td>}<td><b>{t.task_key}</b><span>{t.title}</span></td><td>{projects.find(p => p.id === t.project_id)?.name}</td><td>{users.find(u => u.id === t.owner_id)?.name || 'Unassigned'}</td><td><Badge text={t.priority} kind="priority" /></td><td><Badge text={t.status} kind="status" /></td><td>{t.due_date}</td></tr>)}</tbody></table></div>}
     {projectModal && <ProjectModal project={projectModal === 'new' ? undefined : projectModal} onClose={() => setProjectModal(null)} onSave={saveProject} />}
     {duplicateProject && <DuplicateProjectModal project={duplicateProject} onClose={() => setDuplicateProject(null)} onDuplicate={duplicateProjectWithTasks} />}
     {taskModal && <TaskModal projectId={projectId} projects={projects} users={users} onClose={() => setTaskModal(false)} onCreate={createTask} />}
