@@ -31,7 +31,7 @@ interface TaskComment { id: string; author_id: string; author_name: string; text
 interface TaskAttachment { id: string; name: string; type: string; size: number; data_url: string; uploaded_by: string; created_at: string }
 interface ChecklistItem { id: string; text: string; done: boolean }
 interface ActivityEvent { id: string; field: string; from: string; to: string; actor: string; at: string }
-interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; status_history?: StatusEvent[]; activity_log?: ActivityEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; checklist?: ChecklistItem[]; import_batch_id?: string }
+interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; estimate_hours?: number; labels?: string[]; watchers?: string[]; dependencies?: string[]; status_history?: StatusEvent[]; activity_log?: ActivityEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; checklist?: ChecklistItem[]; import_batch_id?: string }
 interface ImportBatch { id: string; filename: string; uploader: string; created_at: string; success: number; failed: number; task_ids: string[]; rolled_back_by?: string; rolled_back_at?: string }
 interface Toast { id: number; text: string; kind: 'success' | 'error' }
 
@@ -280,7 +280,7 @@ function App() {
           {activePage === 'users' && currentUser.role === 'admin' && <UsersPage users={users} setUsers={setUsers} notify={notify} />}
         </div>
       </main>
-      {drawerTask && <TaskDrawer task={drawerTask} setTasks={setTasks} projects={projects} users={users} currentUser={currentUser} onClose={() => setDrawerTask(null)} notify={notify} />}
+      {drawerTask && <TaskDrawer task={drawerTask} tasks={activeTasks} setTasks={setTasks} projects={projects} users={users} currentUser={currentUser} onClose={() => setDrawerTask(null)} notify={notify} />}
       {passwordModal && <PasswordModal user={currentUser} setUsers={setUsers} setCurrentUser={setCurrentUser} onClose={() => setPasswordModal(false)} notify={notify} />}
       <div className="toast-stack">{toasts.map(t => <div key={t.id} className={`toast ${t.kind}`}>{t.kind === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}{t.text}</div>)}</div>
     </div>
@@ -559,8 +559,8 @@ function DuplicateProjectModal({ project, onClose, onDuplicate }: {
   </form></div>
 }
 
-function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, notify }: {
-  task: Task; setTasks: React.Dispatch<React.SetStateAction<Task[]>>; projects: Project[]; users: User[]; currentUser: User; onClose: () => void; notify: (s: string, k?: 'success' | 'error') => void
+function TaskDrawer({ task, tasks, setTasks, projects, users, currentUser, onClose, notify }: {
+  task: Task; tasks: Task[]; setTasks: React.Dispatch<React.SetStateAction<Task[]>>; projects: Project[]; users: User[]; currentUser: User; onClose: () => void; notify: (s: string, k?: 'success' | 'error') => void
 }) {
   const [draft, setDraft] = useState(task)
   const [comment, setComment] = useState('')
@@ -579,6 +579,15 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
     onClose()
   }
   const update = (key: keyof Task, value: string) => setDraft(v => ({ ...v, [key]: value }))
+  const updateNumber = (key: keyof Task, value: string) => setDraft(v => ({ ...v, [key]: value ? Number(value) : undefined }))
+  const toggleArrayValue = (key: 'watchers' | 'dependencies', value: string) => {
+    setDraft(v => ({
+      ...v,
+      [key]: (v[key] || []).includes(value)
+        ? (v[key] || []).filter(item => item !== value)
+        : [...(v[key] || []), value],
+    }))
+  }
   const addComment = () => {
     if (!comment.trim()) return
     setDraft(v => ({
@@ -641,6 +650,12 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
     <div className="form-grid"><label>Project<select value={draft.project_id} disabled={!canEditDetails} onChange={e => update('project_id', e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Owner<select value={draft.owner_id || ''} disabled={!canEditDetails} onChange={e => update('owner_id', e.target.value)}><option value="">Unassigned</option>{users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label></div>
     <div className="form-grid"><label>Priority<select value={draft.priority} disabled={!canEditDetails} onChange={e => update('priority', e.target.value)}>{priorityList.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status} onChange={e => update('status', e.target.value)}>{statusList.map(s => <option key={s}>{s}</option>)}</select></label></div>
     <label>Due date<input type="date" value={draft.due_date} disabled={!canEditDetails} onChange={e => update('due_date', e.target.value)} /></label>
+    <div className="form-grid">
+      <label>Estimasi waktu (jam)<input type="number" min="0" step="0.5" value={draft.estimate_hours ?? ''} disabled={!canEditDetails} onChange={e => updateNumber('estimate_hours', e.target.value)} placeholder="Contoh: 8" /></label>
+      <label>Label / Tag<input value={(draft.labels || []).join(', ')} disabled={!canEditDetails} onChange={e => setDraft(v => ({ ...v, labels: e.target.value.split(',').map(s => s.trim()).filter(Boolean) }))} placeholder="frontend, urgent" /></label>
+    </div>
+    <div className="task-section"><h4>Watchers</h4><div className="option-grid">{users.filter(u => u.is_active).map(user => <label key={user.id} className="option-check"><input type="checkbox" checked={(draft.watchers || []).includes(user.id)} disabled={!canEditDetails} onChange={() => toggleArrayValue('watchers', user.id)} /><span>{user.name}</span></label>)}</div></div>
+    <div className="task-section"><h4>Task Dependencies</h4><div className="option-grid">{tasks.filter(t => t.id !== draft.id).map(task => <label key={task.id} className="option-check"><input type="checkbox" checked={(draft.dependencies || []).includes(task.id)} disabled={!canEditDetails} onChange={() => toggleArrayValue('dependencies', task.id)} /><span><b>{task.task_key}</b> · {task.title}</span></label>)}</div></div>
     <div className="history"><h4>Riwayat Status</h4><div><span className="timeline-dot" /><p><b>Task dibuat</b><small>{new Date(draft.created_at).toLocaleString('id-ID')}</small></p></div>{(draft.status_history || []).map(event => <div key={`${event.status}-${event.at}`}><span className={`timeline-dot ${event.status === 'Done' ? 'done' : ''}`} /><p><b>{event.status === 'In Progress' ? 'Mulai dikerjakan' : event.status === 'Done' ? 'Diselesaikan' : event.status}</b><small>{new Date(event.at).toLocaleString('id-ID')} · {event.status === 'In Progress' ? 'started_at' : event.status === 'Done' ? 'completed_at' : 'status_at'}</small></p></div>)}</div>
     <div className="task-section"><h4>Checklist / Subtask</h4>{(draft.checklist || []).length > 0 && <div className="checklist-progress"><span><b>{(draft.checklist || []).filter(i => i.done).length}/{(draft.checklist || []).length}</b> selesai</span><div><i style={{ width: `${(draft.checklist || []).length ? (draft.checklist || []).filter(i => i.done).length / (draft.checklist || []).length * 100 : 0}%` }} /></div></div>}{(draft.checklist || []).map(item => <div className="checklist-item" key={item.id}><input type="checkbox" checked={item.done} onChange={() => toggleChecklistItem(item.id)} /><span className={item.done ? 'done' : ''}>{item.text}</span><button type="button" onClick={() => removeChecklistItem(item.id)}><X size={14} /></button></div>)}<div className="checklist-form"><input value={checklistText} onChange={e => setChecklistText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addChecklistItem() } }} placeholder="Tambahkan checklist..." /><button className="secondary" type="button" onClick={addChecklistItem}><Plus size={15} />Tambah</button></div></div>
     <div className="task-section"><h4>Komentar</h4>{(draft.comments || []).map(item => <div className="comment-item" key={item.id}><div className="avatar tiny">{item.author_name.slice(0, 1)}</div><div><b>{item.author_name}</b><small>{new Date(item.created_at).toLocaleString('id-ID')}</small><p>{item.text}</p></div></div>)}<div className="comment-form"><textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Tulis komentar..." /><button className="primary" type="button" onClick={addComment}>Tambah Komentar</button></div></div>
