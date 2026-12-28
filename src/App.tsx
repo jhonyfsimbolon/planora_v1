@@ -116,15 +116,35 @@ function App() {
   }
 
   const logout = () => { setCurrentUser(null); setPage('dashboard'); notify('Anda telah keluar') }
-  const login = (email: string, password: string) => {
-    const user = users.find(u => u.email.toLowerCase() === email.toLowerCase())
-    if (!user || user.password !== password || !user.is_active) {
-      notify('Email atau password salah, atau akun dinonaktifkan.', 'error')
+  const login = async (email: string, password: string) => {
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
+      const response = await fetch(`${apiUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      })
+      if (response.ok) {
+        const data = await response.json() as { token: string; user: User }
+        localStorage.setItem('planora-token', data.token)
+        setCurrentUser(data.user)
+        if (data.user.must_change_password) setPasswordModal(true)
+        else notify(`Selamat datang, ${data.user.name}`)
+        return
+      }
+      const error = await response.json() as { error?: string }
+      notify(error.error || 'Login API gagal.', 'error')
       return
+    } catch {
+      const user = users.find(u => u.email.toLowerCase() === email.toLowerCase())
+      if (!user || user.password !== password || !user.is_active) {
+        notify('Email atau password salah, atau akun dinonaktifkan.', 'error')
+        return
+      }
+      setCurrentUser(user)
+      if (user.must_change_password) setPasswordModal(true)
+      else notify(`Selamat datang, ${user.name}`)
     }
-    setCurrentUser(user)
-    if (user.must_change_password) setPasswordModal(true)
-    else notify(`Selamat datang, ${user.name}`)
   }
 
   if (!currentUser) return <LoginPage login={login} />
@@ -176,12 +196,12 @@ function App() {
   )
 }
 
-function LoginPage({ login }: { login: (email: string, password: string) => void }) {
+function LoginPage({ login }: { login: (email: string, password: string) => Promise<void> }) {
   const [email, setEmail] = useState('admin@planora.local')
   const [password, setPassword] = useState('Admin123!')
   return <div className="login-page">
     <div className="login-art"><div className="login-orb one" /><div className="login-orb two" /><div className="login-copy"><div className="brand light"><div className="brand-mark"><Sparkles size={19} /></div><span>Planora</span></div><h1>Kerja tim jadi lebih <em>terarah.</em></h1><p>Rencana, eksekusi, dan analitik dalam satu ruang kerja yang tenang.</p></div></div>
-    <div className="login-form-wrap"><form className="login-form" onSubmit={e => { e.preventDefault(); login(email, password) }}>
+    <div className="login-form-wrap"><form className="login-form" onSubmit={e => { e.preventDefault(); void login(email, password) }}>
       <div className="login-mobile-brand brand"><div className="brand-mark"><Sparkles size={19} /></div><span>Planora</span></div>
       <h2>Masuk ke Planora</h2><p>Gunakan akun yang telah disediakan administrator.</p>
       <label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
