@@ -77,6 +77,12 @@ function readStore<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || '') as T } catch { return fallback }
 }
 
+function canAccessPage(role: Role, page: Page) {
+  if (role === 'admin') return true
+  if (role === 'manager') return page !== 'users'
+  return page === 'dashboard' || page === 'projects'
+}
+
 function App() {
   const [users, setUsers] = useState(() => readStore('planora-users', seedUsers))
   const [projects, setProjects] = useState(() => readStore('planora-projects', seedProjects))
@@ -88,6 +94,7 @@ function App() {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [drawerTask, setDrawerTask] = useState<Task | null>(null)
   const [passwordModal, setPasswordModal] = useState(false)
+  const activePage = currentUser && canAccessPage(currentUser.role, page) ? page : 'dashboard'
   const activeTasks = useMemo(() => tasks.filter(t => projects.some(p => p.id === t.project_id)), [tasks, projects])
   const activeBatches = useMemo(() => batches.map(batch => {
     const task_ids = batch.task_ids.filter(id => activeTasks.some(t => t.id === id))
@@ -137,8 +144,8 @@ function App() {
         <div className="brand"><div className="brand-mark"><Sparkles size={19} /></div><span>Planora</span></div>
         <nav>
           <span className="nav-label">WORKSPACE</span>
-          {nav.filter(n => !n.admin || currentUser.role === 'admin').map(item => (
-            <button key={item.id} className={page === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setPage(item.id); setSidebarOpen(false) }}>
+          {nav.filter(n => canAccessPage(currentUser.role, n.id)).map(item => (
+            <button key={item.id} className={activePage === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setPage(item.id); setSidebarOpen(false) }}>
               <item.icon size={18} /><span>{item.label}</span>
             </button>
           ))}
@@ -155,14 +162,14 @@ function App() {
           <div className="topbar-actions"><button className="icon-button"><Settings size={19} /></button><div className="avatar small">{currentUser.name.slice(0, 1)}</div></div>
         </header>
         <div className="content">
-          {page === 'dashboard' && <Dashboard tasks={activeTasks} projects={projects} users={users} />}
-          {page === 'projects' && <ProjectsPage tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} setBatches={setBatches} users={users} onTaskClick={setDrawerTask} notify={notify} currentUser={currentUser} />}
-          {page === 'import' && <ImportPage tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} users={users} batches={activeBatches} setBatches={setBatches} currentUser={currentUser} notify={notify} />}
-          {page === 'reports' && <ReportsPage tasks={activeTasks} projects={projects} users={users} batches={activeBatches} />}
-          {page === 'users' && currentUser.role === 'admin' && <UsersPage users={users} setUsers={setUsers} notify={notify} />}
+          {activePage === 'dashboard' && <Dashboard tasks={activeTasks} projects={projects} users={users} />}
+          {activePage === 'projects' && <ProjectsPage tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} setBatches={setBatches} users={users} onTaskClick={setDrawerTask} notify={notify} currentUser={currentUser} />}
+          {activePage === 'import' && <ImportPage tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} users={users} batches={activeBatches} setBatches={setBatches} currentUser={currentUser} notify={notify} />}
+          {activePage === 'reports' && <ReportsPage tasks={activeTasks} projects={projects} users={users} batches={activeBatches} />}
+          {activePage === 'users' && currentUser.role === 'admin' && <UsersPage users={users} setUsers={setUsers} notify={notify} />}
         </div>
       </main>
-      {drawerTask && <TaskDrawer task={drawerTask} setTasks={setTasks} projects={projects} users={users} onClose={() => setDrawerTask(null)} notify={notify} />}
+      {drawerTask && <TaskDrawer task={drawerTask} setTasks={setTasks} projects={projects} users={users} currentUser={currentUser} onClose={() => setDrawerTask(null)} notify={notify} />}
       {passwordModal && <PasswordModal user={currentUser} setUsers={setUsers} setCurrentUser={setCurrentUser} onClose={() => setPasswordModal(false)} notify={notify} />}
       <div className="toast-stack">{toasts.map(t => <div key={t.id} className={`toast ${t.kind}`}>{t.kind === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}{t.text}</div>)}</div>
     </div>
@@ -429,10 +436,11 @@ function DuplicateProjectModal({ project, onClose, onDuplicate }: {
   </form></div>
 }
 
-function TaskDrawer({ task, setTasks, projects, users, onClose, notify }: {
-  task: Task; setTasks: React.Dispatch<React.SetStateAction<Task[]>>; projects: Project[]; users: User[]; onClose: () => void; notify: (s: string, k?: 'success' | 'error') => void
+function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, notify }: {
+  task: Task; setTasks: React.Dispatch<React.SetStateAction<Task[]>>; projects: Project[]; users: User[]; currentUser: User; onClose: () => void; notify: (s: string, k?: 'success' | 'error') => void
 }) {
   const [draft, setDraft] = useState(task)
+  const canEditDetails = currentUser.role !== 'member'
   const save = () => {
     const updated = task.status === draft.status
       ? draft
@@ -443,11 +451,11 @@ function TaskDrawer({ task, setTasks, projects, users, onClose, notify }: {
   }
   const update = (key: keyof Task, value: string) => setDraft(v => ({ ...v, [key]: value }))
   return <div className="drawer-backdrop" onMouseDown={onClose}><aside className="drawer" onMouseDown={e => e.stopPropagation()}><div className="drawer-head"><div><small>{draft.task_key}</small><h3>Detail Task</h3></div><button onClick={onClose}><X size={20} /></button></div><div className="drawer-body">
-    <label>Judul<input value={draft.title} onChange={e => update('title', e.target.value)} /></label>
-    <label>Deskripsi<textarea value={draft.description} onChange={e => update('description', e.target.value)} /></label>
-    <div className="form-grid"><label>Project<select value={draft.project_id} onChange={e => update('project_id', e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Owner<select value={draft.owner_id || ''} onChange={e => update('owner_id', e.target.value)}><option value="">Unassigned</option>{users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label></div>
-    <div className="form-grid"><label>Priority<select value={draft.priority} onChange={e => update('priority', e.target.value)}>{priorityList.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status} onChange={e => update('status', e.target.value)}>{statusList.map(s => <option key={s}>{s}</option>)}</select></label></div>
-    <label>Due date<input type="date" value={draft.due_date} onChange={e => update('due_date', e.target.value)} /></label>
+    <label>Judul<input value={draft.title} disabled={!canEditDetails} onChange={e => update('title', e.target.value)} /></label>
+    <label>Deskripsi<textarea value={draft.description} disabled={!canEditDetails} onChange={e => update('description', e.target.value)} /></label>
+    <div className="form-grid"><label>Project<select value={draft.project_id} disabled={!canEditDetails} onChange={e => update('project_id', e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Owner<select value={draft.owner_id || ''} disabled={!canEditDetails} onChange={e => update('owner_id', e.target.value)}><option value="">Unassigned</option>{users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label></div>
+    <div className="form-grid"><label>Priority<select value={draft.priority} disabled={!canEditDetails} onChange={e => update('priority', e.target.value)}>{priorityList.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status} onChange={e => update('status', e.target.value)}>{statusList.map(s => <option key={s}>{s}</option>)}</select></label></div>
+    <label>Due date<input type="date" value={draft.due_date} disabled={!canEditDetails} onChange={e => update('due_date', e.target.value)} /></label>
     <div className="history"><h4>Riwayat Status</h4><div><span className="timeline-dot" /><p><b>Task dibuat</b><small>{new Date(draft.created_at).toLocaleString('id-ID')}</small></p></div>{(draft.status_history || []).map(event => <div key={`${event.status}-${event.at}`}><span className={`timeline-dot ${event.status === 'Done' ? 'done' : ''}`} /><p><b>{event.status === 'In Progress' ? 'Mulai dikerjakan' : event.status === 'Done' ? 'Diselesaikan' : event.status}</b><small>{new Date(event.at).toLocaleString('id-ID')} · {event.status === 'In Progress' ? 'started_at' : event.status === 'Done' ? 'completed_at' : 'status_at'}</small></p></div>)}</div>
   </div><div className="drawer-footer"><button className="secondary" onClick={onClose}>Batal</button><button className="primary" onClick={save}>Simpan Perubahan</button></div></aside></div>
 }
