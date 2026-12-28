@@ -198,6 +198,11 @@ tbody tr:hover { background:#fafbff }
 .validation-summary { display:flex;gap:12px;margin-bottom:16px }
 .validation-summary span { background:#ecfdf5;color:#047857;padding:9px 13px;border-radius:9px;font-size:12px }
 .validation-summary .danger { background:#fff1f2;color:#be123c }
+.failed-download { margin-bottom:12px }
+.import-preview td input { width:100%;min-width:120px;border:1px solid var(--border);border-radius:6px;padding:7px;font-size:11px }
+.issue-label { display:block;color:#b45309;font-size:9px;font-weight:700;margin-top:4px }
+.project-preview { background:#f8fafc;border:1px solid var(--border);border-radius:9px;padding:12px;margin-top:12px;font-size:11px;color:#64748b }
+.project-preview b { color:#334155;margin-right:5px }
 .row-error { background:#fff1f2!important }.row-warning { background:#fffbeb!important }
 .success-panel { text-align:center;padding:55px }
 .success-panel svg { color:#10b981 }.success-panel p { color:#64748b }

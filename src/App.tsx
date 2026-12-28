@@ -670,13 +670,42 @@ function ImportPage({ tasks, setTasks, projects, setProjects, users, batches, se
     title: r[mapping.title] || '', description: r[mapping.description] || '', project: r[mapping.project_id] || '', owner: r[mapping.owner_id] || '',
     priority: r[mapping.priority] || 'Medium', due: r[mapping.due_date] || '', status: r[mapping.status] || 'To Do',
   }))
-  const invalid = normalizedRows.filter(r => !r.title || !r.project || !validDate(r.due))
+  const existingTaskKeys = new Set(tasks.map(t => {
+    const project = projects.find(p => p.id === t.project_id)
+    return `${t.title.toLowerCase()}|${project?.name.toLowerCase() || ''}`
+  }))
+  const seenTaskKeys = new Set<string>()
+  const duplicateIndexes = new Set<number>()
+  normalizedRows.forEach((row, index) => {
+    const key = `${row.title.trim().toLowerCase()}|${row.project.trim().toLowerCase()}`
+    if (existingTaskKeys.has(key) || seenTaskKeys.has(key)) duplicateIndexes.add(index)
+    seenTaskKeys.add(key)
+  })
+  const invalidIndexes = new Set(normalizedRows
+    .map((row, index) => !row.title || !row.project || !validDate(row.due) || duplicateIndexes.has(index) ? index : -1)
+    .filter(index => index >= 0))
+  const invalid = normalizedRows.filter((_row, index) => invalidIndexes.has(index))
+  const newProjectNames = [...new Set(normalizedRows
+    .map(row => row.project.trim())
+    .filter(name => name && !projects.some(p => p.name.toLowerCase() === name.toLowerCase())))]
+  const updatePreviewRow = (index: number, field: string, value: string) => {
+    const header = mapping[field]
+    if (!header) return
+    setRows(v => v.map((row, rowIndex) => rowIndex === index ? { ...row, [header]: value } : row))
+  }
+  const downloadFailedRows = () => {
+    const failedRows = normalizedRows.filter((_row, index) => invalidIndexes.has(index))
+    const ws = XLSX.utils.json_to_sheet(failedRows)
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Baris Gagal')
+    XLSX.writeFile(wb, 'planora-import-gagal.xlsx')
+  }
   const execute = () => {
     const batchId = `batch-${Date.now()}`
     const added: Task[] = []
     const nextProjects = [...projects]
     normalizedRows.forEach((r, i) => {
-      if (!r.title || !r.project || !validDate(r.due)) return
+      if (invalidIndexes.has(i)) return
       let project = nextProjects.find(p => p.name.toLowerCase() === r.project.toLowerCase())
       if (!project && autoCreate) { project = { id: `p${Date.now()}-${i}`, name: r.project, key_prefix: r.project.replace(/[^A-Za-z]/g, '').slice(0, 5).toUpperCase(), description: '', color: '#6c5ce7', created_at: new Date().toISOString().slice(0, 10) }; nextProjects.push(project) }
       if (!project) return
@@ -701,7 +730,24 @@ function ImportPage({ tasks, setTasks, projects, setProjects, users, batches, se
       <div className="steps">{['Upload & Template', 'Mapping Kolom', 'Preview', 'Eksekusi'].map((s, i) => <div key={s} className={step >= i + 1 ? 'step active' : 'step'}><span>{i + 1}</span><b>{s}</b></div>)}</div>
       {step === 1 && <div className="wizard-panel"><div className="upload-zone" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) parseFile(f) }}><Upload size={34} /><h3>Unggah file Excel atau CSV</h3><p>Format .xlsx, .xls, .csv · Maks. 10 MB</p><label className="primary">Pilih File<input type="file" accept=".xlsx,.xls,.csv" onChange={e => e.target.files?.[0] && parseFile(e.target.files[0])} /></label></div><button className="secondary" onClick={() => downloadTemplate()}><Download size={16} />Download Template Excel/CSV</button></div>}
       {step === 2 && <div className="wizard-panel"><h3>Pemetaan Kolom</h3><p>Sesuaikan setiap field sistem dengan kolom pada file.</p><div className="mapping-grid">{['title','description','project_id','owner_id','priority','due_date','status'].map(f => <label key={f}>{fieldLabel(f)}<select value={mapping[f] || ''} onChange={e => setMapping(v => ({ ...v, [f]: e.target.value }))}><option value="">— Tidak dipetakan —</option>{headers.map(h => <option key={h}>{h}</option>)}</select></label>)}</div><label className="checkbox"><input type="checkbox" checked={autoCreate} onChange={e => setAutoCreate(e.target.checked)} />Auto-create Project jika belum ada</label><div className="wizard-actions"><button className="secondary" onClick={() => setStep(1)}>Kembali</button><button className="primary" onClick={() => setStep(3)}>Lanjut ke Preview</button></div></div>}
-      {step === 3 && <div className="wizard-panel"><div className="validation-summary"><span><b>{rows.length - invalid.length}</b> siap impor</span><span className="danger"><b>{invalid.length}</b> perlu perbaikan</span></div><div className="table-card"><table><thead><tr><th>Task</th><th>Description</th><th>Project</th><th>Owner</th><th>Priority</th><th>Due date</th><th>Status</th></tr></thead><tbody>{normalizedRows.slice(0, 10).map((r, i) => <tr key={i} className={!r.title || !r.project ? 'row-error' : !validDate(r.due) ? 'row-warning' : ''}><td>{r.title || '—'}</td><td className="description-cell">{r.description || '—'}</td><td>{r.project || '—'}</td><td>{r.owner || 'Unassigned'}</td><td>{normalizePriority(r.priority)}</td><td>{r.due || '—'}</td><td>{r.status}</td></tr>)}</tbody></table></div><div className="wizard-actions"><button className="secondary" onClick={() => setStep(2)}>Kembali</button><button className="primary" onClick={execute}>Impor {rows.length - invalid.length} Task</button></div></div>}
+      {step === 3 && <div className="wizard-panel">
+        <div className="validation-summary"><span><b>{rows.length - invalid.length}</b> siap impor</span><span className="danger"><b>{invalid.length}</b> perlu perbaikan</span><span><b>{autoCreate ? newProjectNames.length : 0}</b> project baru</span></div>
+        {invalid.length > 0 && <button className="secondary failed-download" onClick={downloadFailedRows}><Download size={15} />Download Baris Gagal</button>}
+        <div className="table-card import-preview"><table><thead><tr><th>Task</th><th>Description</th><th>Project</th><th>Owner</th><th>Priority</th><th>Due date</th><th>Status</th></tr></thead><tbody>{normalizedRows.slice(0, 10).map((r, i) => {
+          const issue = duplicateIndexes.has(i) ? 'Duplikat' : !r.title || !r.project ? 'Wajib' : !validDate(r.due) ? 'Tanggal' : ''
+          return <tr key={i} className={issue === 'Wajib' ? 'row-error' : issue ? 'row-warning' : ''}>
+            <td><input value={r.title} onChange={e => updatePreviewRow(i, 'title', e.target.value)} />{issue && <small className="issue-label">{issue}</small>}</td>
+            <td><input value={r.description} onChange={e => updatePreviewRow(i, 'description', e.target.value)} /></td>
+            <td><input value={r.project} onChange={e => updatePreviewRow(i, 'project_id', e.target.value)} /></td>
+            <td>{r.owner || 'Unassigned'}</td>
+            <td>{normalizePriority(r.priority)}</td>
+            <td><input type="text" value={r.due} onChange={e => updatePreviewRow(i, 'due_date', e.target.value)} /></td>
+            <td>{r.status}</td>
+          </tr>
+        })}</tbody></table></div>
+        {autoCreate && newProjectNames.length > 0 && <div className="project-preview"><b>Project yang akan dibuat:</b>{newProjectNames.join(', ')}</div>}
+        <div className="wizard-actions"><button className="secondary" onClick={() => setStep(2)}>Kembali</button><button className="primary" disabled={rows.length - invalid.length === 0} onClick={execute}>Impor {rows.length - invalid.length} Task</button></div>
+      </div>}
       {step === 4 && <div className="wizard-panel success-panel"><CheckCircle2 size={46} /><h3>Impor selesai</h3><p>Task baru telah langsung tersedia di Kanban, Dashboard, dan Report.</p><button className="primary" onClick={() => { setStep(1); setRows([]) }}>Impor Lagi</button></div>}
     </div>
     <section className="history-card"><div className="card-head"><div><h3>Riwayat Import Batch</h3><p>Rollback akan menghapus semua task dalam batch.</p></div></div><div className="table-card"><table><thead><tr><th>File</th><th>Pengunggah</th><th>Waktu</th><th>Sukses</th><th>Gagal</th><th>Aksi</th></tr></thead><tbody>{batches.map(b => <tr key={b.id}><td><FileSpreadsheet size={16} />{b.filename}</td><td>{b.uploader}</td><td>{new Date(b.created_at).toLocaleString('id-ID')}</td><td>{b.success}</td><td>{b.failed}</td><td><button className="danger-text" onClick={() => rollback(b)}><RotateCcw size={15} />Rollback</button></td></tr>)}</tbody></table></div></section>
