@@ -36,6 +36,9 @@ main { margin-left:250px; width:calc(100% - 250px); min-height:100vh }
 .wide { width:100% }
 .filter-inline { display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--border);padding:8px 12px;border-radius:9px;color:#64748b }
 .filter-inline select { border:0;background:none }
+.dashboard-filters { display:flex;align-items:end;gap:8px;flex-wrap:wrap }
+.dashboard-filters label { display:flex;flex-direction:column;gap:4px;color:#64748b;font-size:10px;font-weight:600 }
+.dashboard-filters input { border:1px solid var(--border);border-radius:9px;padding:9px 10px;background:#fff;color:#334155 }
 .kpi-grid { display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px }
 .kpi-card { background:#fff;border:1px solid var(--border);border-radius:13px;padding:20px;display:flex;gap:14px;align-items:flex-start }
 .kpi-icon { width:42px;height:42px;border-radius:11px;display:grid;place-items:center }

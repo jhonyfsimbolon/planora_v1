@@ -198,7 +198,13 @@ function PageHead({ title, subtitle, action }: { title: string; subtitle: string
 
 function Dashboard({ tasks, projects, users }: { tasks: Task[]; projects: Project[]; users: User[] }) {
   const [projectFilter, setProjectFilter] = useState('all')
-  const filtered = tasks.filter(t => projectFilter === 'all' || t.project_id === projectFilter)
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const filtered = tasks.filter(t =>
+    (projectFilter === 'all' || t.project_id === projectFilter) &&
+    (!fromDate || t.due_date >= fromDate) &&
+    (!toDate || t.due_date <= toDate)
+  )
   const done = filtered.filter(t => t.status === 'Done').length
   const overdue = filtered.filter(t => t.status !== 'Done' && t.due_date < '2026-12-29').length
   const critical = filtered.filter(t => t.priority === 'Critical' && t.status !== 'Done').length
@@ -210,7 +216,12 @@ function Dashboard({ tasks, projects, users }: { tasks: Task[]; projects: Projec
   })
   const trend = Array.from({ length: 14 }, (_, i) => ({ day: `${i + 16} Des`, created: 2 + (i % 3), completed: i < 8 ? 1 + (i % 2) : 2 }))
   return <>
-    <PageHead title="Dashboard" subtitle="Ringkasan progres kerja dan beban tim." action={<div className="filter-inline"><CalendarDays size={17} /><select value={projectFilter} onChange={e => setProjectFilter(e.target.value)}><option value="all">Semua proyek</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>} />
+    <PageHead title="Dashboard" subtitle="Ringkasan progres kerja dan beban tim." action={<div className="dashboard-filters">
+      <div className="filter-inline"><CalendarDays size={17} /><select value={projectFilter} onChange={e => setProjectFilter(e.target.value)}><option value="all">Semua proyek</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+      <label>Dari<input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} /></label>
+      <label>Sampai<input type="date" value={toDate} onChange={e => setToDate(e.target.value)} /></label>
+      {(fromDate || toDate) && <button className="secondary" onClick={() => { setFromDate(''); setToDate('') }}><RotateCcw size={14} />Reset</button>}
+    </div>} />
     <div className="kpi-grid">
       <Kpi title="Total Tasks" value={filtered.length} detail="Semua task aktif" icon={<ClipboardList />} color="#6c5ce7" />
       <Kpi title="Completion Rate" value={`${filtered.length ? Math.round(done / filtered.length * 100) : 0}%`} detail={`${done} task selesai`} icon={<CheckCircle2 />} color="#10b981" />
