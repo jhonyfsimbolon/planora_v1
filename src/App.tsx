@@ -1045,8 +1045,36 @@ function ReportsPage({ tasks, projects, users, batches, savedViews, setSavedView
       : '<div class="empty-chart">Tidak ada task dengan owner.</div>'
     const trend = buildCompletionTrend(projectTasks)
     const maxTrend = Math.max(...trend.map(item => Math.max(item.created, item.completed)), 1)
-    const createdPoints = trend.map((item, i) => `${i * 38 + 10},${95 - item.created / maxTrend * 70}`).join(' ')
-    const completedPoints = trend.map((item, i) => `${i * 38 + 10},${95 - item.completed / maxTrend * 70}`).join(' ')
+    const chartLeft = 42
+    const chartRight = 492
+    const chartTop = 12
+    const chartBottom = 98
+    const chartWidth = chartRight - chartLeft
+    const chartHeight = chartBottom - chartTop
+    const step = chartWidth / (trend.length - 1)
+    const pointFor = (value: number, index: number) =>
+      `${chartLeft + index * step},${chartBottom - value / maxTrend * chartHeight}`
+    const createdPoints = trend.map((item, i) => pointFor(item.created, i)).join(' ')
+    const completedPoints = trend.map((item, i) => pointFor(item.completed, i)).join(' ')
+    const yTicks = Array.from({ length: maxTrend + 1 }, (_, value) => {
+      const y = chartBottom - value / maxTrend * chartHeight
+      return `<line x1="${chartLeft}" y1="${y}" x2="${chartRight}" y2="${y}" stroke="#e5e7eb" stroke-dasharray="3 3"/><text x="${chartLeft - 8}" y="${y + 4}" text-anchor="end" font-size="9" fill="#64748b">${value}</text>`
+    }).join('')
+    const xLabels = trend.map((item, index) => {
+      const x = chartLeft + index * step
+      const showLabel = index === 0 || index === trend.length - 1 || index % 3 === 0
+      return showLabel ? `<text x="${x}" y="${chartBottom + 18}" text-anchor="middle" font-size="9" fill="#64748b">${escapeHtml(item.day)}</text>` : ''
+    }).join('')
+    const createdValues = trend.map((item, index) => {
+      const x = chartLeft + index * step
+      const y = chartBottom - item.created / maxTrend * chartHeight
+      return `<circle cx="${x}" cy="${y}" r="2.5" fill="#6c5ce7"/><text x="${x}" y="${y - 7}" text-anchor="middle" font-size="8" fill="#4f46e5">${item.created}</text>`
+    }).join('')
+    const completedValues = trend.map((item, index) => {
+      const x = chartLeft + index * step
+      const y = chartBottom - item.completed / maxTrend * chartHeight
+      return `<circle cx="${x}" cy="${y}" r="2.5" fill="#10b981"/><text x="${x}" y="${y - 7}" text-anchor="middle" font-size="8" fill="#047857">${item.completed}</text>`
+    }).join('')
     const taskRows = projectTasks.map(t => {
       const isOverdue = t.status !== 'Done' && t.due_date < today
       const owner = users.find(u => u.id === t.owner_id)?.name || 'Unassigned'
@@ -1056,14 +1084,14 @@ function ReportsPage({ tasks, projects, users, batches, savedViews, setSavedView
       return `<tr><td>${escapeHtml(t.task_key)}</td><td>${escapeHtml(t.title)}</td><td>${escapeHtml(owner)}</td><td>${escapeHtml(formattedStatusChange)}</td><td>${escapeHtml(t.status)}</td><td>${escapeHtml(t.due_date)}</td><td class="${isOverdue ? 'overdue' : 'ontime'}">${isOverdue ? 'Overdue' : t.status === 'Done' ? 'Selesai' : 'On Time'}</td></tr>`
     }).join('')
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>PDF Dashboard - ${escapeHtml(project.name)}</title><style>
-      body{font-family:Arial,sans-serif;color:#1f2937;margin:36px;font-size:12px}h1{margin:0 0 5px;font-size:25px}.muted{color:#64748b}.project-key{color:#6c5ce7;font-weight:bold}.description{margin:14px 0 24px;line-height:1.5}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px}.kpi{border:1px solid #e5e7eb;border-radius:8px;padding:14px}.kpi b{display:block;font-size:22px;margin-top:5px}.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:24px}.chart{border:1px solid #e5e7eb;border-radius:8px;padding:16px;break-inside:avoid}.chart h3{font-size:14px;margin:0}.chart p{color:#64748b;margin:4px 0 14px;font-size:10px}.donut-wrap{display:flex;align-items:center;gap:18px}.donut-svg,.chart-svg{width:100%;height:auto}.legend{flex:1}.legend div{display:flex;align-items:center;gap:6px;margin:7px 0}.legend i{width:8px;height:8px;border-radius:50%}.legend b{margin-left:auto}.trend-svg{width:100%;height:130px}.trend-svg polyline{fill:none;stroke-width:3}.chart-legend{display:flex;gap:14px;color:#64748b;font-size:10px}.chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.empty-chart{color:#94a3b8;text-align:center;padding:25px}table{width:100%;border-collapse:collapse}th{background:#f3f4f6;text-align:left;padding:9px;border-bottom:2px solid #d1d5db}td{padding:9px;border-bottom:1px solid #e5e7eb}.overdue{color:#dc2626;font-weight:bold}.ontime{color:#047857;font-weight:bold}.footer{margin-top:24px;color:#64748b;font-size:10px}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:12px}.kpis,.chart-grid{break-inside:avoid}table{break-inside:auto}tr{break-inside:avoid}}
+      body{font-family:Arial,sans-serif;color:#1f2937;margin:36px;font-size:12px}h1{margin:0 0 5px;font-size:25px}.muted{color:#64748b}.project-key{color:#6c5ce7;font-weight:bold}.description{margin:14px 0 24px;line-height:1.5}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px}.kpi{border:1px solid #e5e7eb;border-radius:8px;padding:14px}.kpi b{display:block;font-size:22px;margin-top:5px}.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:24px}.chart{border:1px solid #e5e7eb;border-radius:8px;padding:16px;break-inside:avoid}.chart h3{font-size:14px;margin:0}.chart p{color:#64748b;margin:4px 0 14px;font-size:10px}.donut-wrap{display:flex;align-items:center;gap:18px}.donut-svg,.chart-svg{width:100%;height:auto}.legend{flex:1}.legend div{display:flex;align-items:center;gap:6px;margin:7px 0}.legend i{width:8px;height:8px;border-radius:50%}.legend b{margin-left:auto}.trend-svg{width:100%;height:155px}.trend-svg polyline{fill:none;stroke-width:3}.chart-legend{display:flex;gap:14px;color:#64748b;font-size:10px}.chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.empty-chart{color:#94a3b8;text-align:center;padding:25px}table{width:100%;border-collapse:collapse}th{background:#f3f4f6;text-align:left;padding:9px;border-bottom:2px solid #d1d5db}td{padding:9px;border-bottom:1px solid #e5e7eb}.overdue{color:#dc2626;font-weight:bold}.ontime{color:#047857;font-weight:bold}.footer{margin-top:24px;color:#64748b;font-size:10px}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:12px}.kpis,.chart-grid{break-inside:avoid}table{break-inside:auto}tr{break-inside:avoid}}
       </style></head><body><div class="project-key">${escapeHtml(project.key_prefix)}</div><h1>${escapeHtml(project.name)}</h1><div class="muted">PDF Dashboard Proyek · Dicetak ${new Date().toLocaleString('id-ID')}</div><div class="description">${escapeHtml(project.description || 'Tidak ada description.')}</div>
       <div class="kpis"><div class="kpi">Total Tasks<b>${projectTasks.length}</b></div><div class="kpi">Completion Rate<b>${completion}%</b></div><div class="kpi">Overdue Tasks<b>${overdue}</b></div><div class="kpi">Critical Aktif<b>${critical}</b></div></div>
       <div class="chart-grid">
         <section class="chart"><h3>Distribusi Status</h3><p>Task berdasarkan tahapan</p><div class="donut-wrap">${donutSvg}<div class="legend">${statusLegend}</div></div></section>
         <section class="chart"><h3>Beban Kerja Pemilik</h3><p>Status per anggota tim</p>${workloadSvg}</section>
         <section class="chart"><h3>Prioritas</h3><p>Sebaran tingkat urgensi</p>${prioritySvg}</section>
-        <section class="chart"><h3>Tren Penyelesaian</h3><p>14 hari terakhir</p><svg class="trend-svg" viewBox="0 0 510 110"><line x1="10" y1="95" x2="502" y2="95" stroke="#e5e7eb"/><polyline points="${createdPoints}" stroke="#6c5ce7"/><polyline points="${completedPoints}" stroke="#10b981"/></svg><div class="chart-legend"><span><i style="background:#6c5ce7"></i>Task dibuat</span><span><i style="background:#10b981"></i>Task selesai</span></div></section>
+        <section class="chart"><h3>Tren Penyelesaian</h3><p>14 hari terakhir · jumlah task</p><svg class="trend-svg" viewBox="0 0 510 135">${yTicks}<line x1="${chartLeft}" y1="${chartBottom}" x2="${chartRight}" y2="${chartBottom}" stroke="#94a3b8"/><polyline points="${createdPoints}" stroke="#6c5ce7"/><polyline points="${completedPoints}" stroke="#10b981"/>${createdValues}${completedValues}${xLabels}<text x="${chartLeft - 30}" y="${chartTop - 4}" font-size="9" fill="#64748b">Jumlah</text></svg><div class="chart-legend"><span><i style="background:#6c5ce7"></i>Task dibuat</span><span><i style="background:#10b981"></i>Task selesai</span></div></section>
       </div>
       <h2>Daftar Task</h2><table><thead><tr><th>Task</th><th>Judul</th><th>Owner</th><th>Perubahan Status Terakhir</th><th>Status</th><th>Due Date</th><th>Kondisi</th></tr></thead><tbody>${taskRows || '<tr><td colspan="7">Tidak ada task.</td></tr>'}</tbody></table><div class="footer">Dihasilkan oleh Planora</div><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`
     const popup = window.open('', '_blank', 'width=1100,height=800')
