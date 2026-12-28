@@ -178,7 +178,10 @@ function App() {
   const [tasks, setTasks] = useState(() => readStore('planora-tasks', seedTasks))
   const [batches, setBatches] = useState<ImportBatch[]>(() => readStore('planora-batches', []))
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => readStore('planora-saved-views', []))
-  const [currentUser, setCurrentUser] = useState<User | null>(() => readStore<User | null>('planora-current', null))
+  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    if (!import.meta.env.DEV && !localStorage.getItem('planora-token')) return null
+    return readStore<User | null>('planora-current', null)
+  })
   const [page, setPage] = useState<Page>('dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [toasts, setToasts] = useState<Toast[]>([])
@@ -248,7 +251,12 @@ function App() {
     setTimeout(() => setToasts(v => v.filter(t => t.id !== id)), 3200)
   }, [])
 
-  const logout = () => { setCurrentUser(null); setPage('dashboard'); notify('Anda telah keluar') }
+  const logout = () => {
+    setCurrentUser(null)
+    localStorage.removeItem('planora-token')
+    setPage('dashboard')
+    notify('Anda telah keluar')
+  }
   const login = async (email: string, password: string) => {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
@@ -269,6 +277,10 @@ function App() {
       notify(error.error || 'Login API gagal.', 'error')
       return
     } catch {
+      if (!import.meta.env.DEV) {
+        notify('API tidak tersedia. Pastikan server Planora berjalan.', 'error')
+        return
+      }
       const user = users.find(u => u.email.toLowerCase() === email.toLowerCase())
       if (!user || user.password !== password || !user.is_active) {
         notify('Email atau password salah, atau akun dinonaktifkan.', 'error')
