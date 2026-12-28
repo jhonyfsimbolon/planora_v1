@@ -18,6 +18,7 @@ import { CSS } from '@dnd-kit/utilities'
 import * as XLSX from '@e965/xlsx'
 import Papa from 'papaparse'
 import { normalizeDate, normalizePriority, normalizeStatus, validDate } from './import-utils'
+import { localDateKey } from './date-utils'
 import './App.css'
 
 type Role = 'admin' | 'manager' | 'member'
@@ -75,17 +76,23 @@ const colorMap: Record<Status, string> = { 'To Do': '#64748b', 'In Progress': '#
 const priorityColor: Record<Priority, string> = { Low: '#64748b', Medium: '#3b82f6', High: '#f59e0b', Critical: '#ef4444' }
 const todayAtLoad = new Date()
 todayAtLoad.setHours(0, 0, 0, 0)
-const todayISO = todayAtLoad.toISOString().slice(0, 10)
+const todayISO = localDateKey(todayAtLoad)
 
 function buildCompletionTrend(tasks: Task[]) {
   return Array.from({ length: 14 }, (_, index) => {
     const date = new Date(todayAtLoad)
     date.setDate(date.getDate() - (13 - index))
-    const day = date.toISOString().slice(0, 10)
+    const day = localDateKey(date)
+    const completedOnDay = (task: Task) => {
+      if (task.completed_at && localDateKey(task.completed_at) === day) return true
+      return (task.status_history || []).some(event =>
+        event.status === 'Done' && localDateKey(event.at) === day
+      )
+    }
     return {
       day: date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
-      created: tasks.filter(task => task.created_at.slice(0, 10) === day).length,
-      completed: tasks.filter(task => task.completed_at?.slice(0, 10) === day).length,
+      created: tasks.filter(task => localDateKey(task.created_at) === day).length,
+      completed: tasks.filter(completedOnDay).length,
     }
   })
 }
