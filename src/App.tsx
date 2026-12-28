@@ -534,10 +534,29 @@ function downloadTemplate() {
 function ReportsPage({ tasks, projects, users, batches }: { tasks: Task[]; projects: Project[]; users: User[]; batches: ImportBatch[] }) {
   const [tab, setTab] = useState<'progress'|'risk'|'audit'>('progress')
   const [project, setProject] = useState('all')
+  const [owner, setOwner] = useState('all')
+  const [priority, setPriority] = useState('all')
+  const [status, setStatus] = useState('all')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [batch, setBatch] = useState('all')
   const selectedProject = project !== 'all' && !projects.some(p => p.id === project) ? 'all' : project
   const liveProjectIds = useMemo(() => new Set(projects.map(p => p.id)), [projects])
   const liveTasks = useMemo(() => tasks.filter(t => liveProjectIds.has(t.project_id)), [tasks, liveProjectIds])
-  const filtered = liveTasks.filter(t => selectedProject === 'all' || t.project_id === selectedProject)
+  const filtered = liveTasks.filter(t =>
+    (selectedProject === 'all' || t.project_id === selectedProject) &&
+    (owner === 'all' || t.owner_id === owner) &&
+    (priority === 'all' || t.priority === priority) &&
+    (status === 'all' || t.status === status) &&
+    (!fromDate || t.due_date >= fromDate) &&
+    (!toDate || t.due_date <= toDate) &&
+    (batch === 'all' || t.import_batch_id === batch)
+  )
+  const visibleBatches = batches.filter(b => batch === 'all' || b.id === batch)
+  const resetFilters = () => {
+    setProject('all'); setOwner('all'); setPriority('all'); setStatus('all')
+    setFromDate(''); setToDate(''); setBatch('all')
+  }
   const printProject = (project: Project) => {
     const projectTasks = liveTasks.filter(t => t.project_id === project.id)
     const today = new Date().toISOString().slice(0, 10)
@@ -619,11 +638,21 @@ function ReportsPage({ tasks, projects, users, batches }: { tasks: Task[]; proje
   }
   return <>
     <PageHead title="Reports" subtitle="Analisis progres, risiko, dan audit impor." action={<div className="export-actions"><button className="secondary" onClick={() => exportRows('xlsx')}><Download size={16} />Excel</button><button className="secondary" onClick={() => exportRows('csv')}><Download size={16} />CSV</button><button className="secondary" onClick={() => window.print()}><Printer size={16} />Print/PDF</button></div>} />
-    <div className="report-filter"><select value={selectedProject} onChange={e => setProject(e.target.value)}><option value="all">Semua proyek</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><select><option>Semua Owner</option>{users.map(u => <option key={u.id}>{u.name}</option>)}</select><select><option>Semua Priority</option>{priorityList.map(p => <option key={p}>{p}</option>)}</select><select><option>Semua Status</option>{statusList.map(s => <option key={s}>{s}</option>)}</select></div>
+    <div className="report-filter">
+      <select value={selectedProject} onChange={e => setProject(e.target.value)}><option value="all">Semua proyek</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      <select value={owner} onChange={e => setOwner(e.target.value)}><option value="all">Semua Owner</option>{users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+      <select value={priority} onChange={e => setPriority(e.target.value)}><option value="all">Semua Priority</option>{priorityList.map(p => <option key={p}>{p}</option>)}</select>
+      <select value={status} onChange={e => setStatus(e.target.value)}><option value="all">Semua Status</option>{statusList.map(s => <option key={s}>{s}</option>)}</select>
+      <select value={batch} onChange={e => setBatch(e.target.value)}><option value="all">Semua Import Batch</option>{batches.map(b => <option key={b.id} value={b.id}>{b.filename}</option>)}</select>
+      <label className="date-filter">Dari<input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} /></label>
+      <label className="date-filter">Sampai<input type="date" value={toDate} onChange={e => setToDate(e.target.value)} /></label>
+      <button className="secondary reset-filter" onClick={resetFilters}><RotateCcw size={14} />Reset</button>
+      <span className="filter-count">{filtered.length} task ditemukan</span>
+    </div>
     <div className="tabs"><button className={tab==='progress'?'active':''} onClick={()=>setTab('progress')}>Project Progress Summary</button><button className={tab==='risk'?'active':''} onClick={()=>setTab('risk')}>Overdue & At-Risk</button><button className={tab==='audit'?'active':''} onClick={()=>setTab('audit')}>Import Batch Audit</button></div>
-    {tab==='progress' && <div className="table-card"><table><thead><tr><th>Proyek</th><th>Total</th><th>Done</th><th>In Progress</th><th>Overdue</th><th>% Selesai</th><th>PDF</th></tr></thead><tbody>{projects.filter(p=>selectedProject==='all'||p.id===selectedProject).map(p=>{const ts=tasks.filter(t=>t.project_id===p.id), done=ts.filter(t=>t.status==='Done').length, overdue=ts.filter(t=>t.status!== 'Done'&&t.due_date<'2026-12-29').length; return <tr key={p.id}><td><b>{p.name}</b><span>{p.key_prefix}</span></td><td>{ts.length}</td><td>{done}</td><td>{ts.filter(t=>t.status==='In Progress').length}</td><td className="danger-text">{overdue}</td><td><div className="progress"><span style={{width:`${ts.length?done/ts.length*100:0}%`}} /></div>{ts.length?Math.round(done/ts.length*100):0}%</td><td><button className="secondary pdf-button" onClick={()=>printProject(p)}><Printer size={14}/>Export PDF</button></td></tr>})}</tbody></table></div>}
+    {tab==='progress' && <div className="table-card"><table><thead><tr><th>Proyek</th><th>Total</th><th>Done</th><th>In Progress</th><th>Overdue</th><th>% Selesai</th><th>PDF</th></tr></thead><tbody>{projects.filter(p=>selectedProject==='all'||p.id===selectedProject).map(p=>{const ts=filtered.filter(t=>t.project_id===p.id), done=ts.filter(t=>t.status==='Done').length, overdue=ts.filter(t=>t.status!== 'Done'&&t.due_date<new Date().toISOString().slice(0,10)).length; return <tr key={p.id}><td><b>{p.name}</b><span>{p.key_prefix}</span></td><td>{ts.length}</td><td>{done}</td><td>{ts.filter(t=>t.status==='In Progress').length}</td><td className="danger-text">{overdue}</td><td><div className="progress"><span style={{width:`${ts.length?done/ts.length*100:0}%`}} /></div>{ts.length?Math.round(done/ts.length*100):0}%</td><td><button className="secondary pdf-button" onClick={()=>printProject(p)}><Printer size={14}/>Export PDF</button></td></tr>})}</tbody></table></div>}
     {tab==='risk' && <div className="table-card"><table><thead><tr><th>Task</th><th>Project</th><th>Owner</th><th>Due date</th><th>Prioritas</th></tr></thead><tbody>{filtered.filter(t=>liveProjectIds.has(t.project_id)&&t.status!== 'Done'&&t.due_date<'2027-01-02').map(t=> <tr key={t.id}><td><b>{t.task_key}</b><span>{t.title}</span></td><td>{projects.find(p=>p.id===t.project_id)?.name}</td><td>{users.find(u=>u.id===t.owner_id)?.name||'Unassigned'}</td><td className="danger-text">{t.due_date}</td><td><Badge text={t.priority} kind="priority"/></td></tr>)}</tbody></table></div>}
-    {tab==='audit' && <div className="table-card"><table><thead><tr><th>File</th><th>Pengunggah</th><th>Task</th><th>Sukses</th><th>Gagal</th><th>Progres</th></tr></thead><tbody>{batches.map(b=>{const liveIds=b.task_ids.filter(id=>tasks.some(t=>t.id===id)); const done=tasks.filter(t=>liveIds.includes(t.id)&&t.status==='Done').length; return <tr key={b.id}><td><FileSpreadsheet size={16}/>{b.filename}</td><td>{b.uploader}</td><td>{liveIds.length}</td><td>{liveIds.length}</td><td>{b.failed}</td><td>{liveIds.length?Math.round(done/liveIds.length*100):0}% selesai</td></tr>})}</tbody></table></div>}
+    {tab==='audit' && <div className="table-card"><table><thead><tr><th>File</th><th>Pengunggah</th><th>Task</th><th>Sukses</th><th>Gagal</th><th>Progres</th></tr></thead><tbody>{visibleBatches.map(b=>{const liveIds=b.task_ids.filter(id=>filtered.some(t=>t.id===id)); const done=filtered.filter(t=>liveIds.includes(t.id)&&t.status==='Done').length; return <tr key={b.id}><td><FileSpreadsheet size={16}/>{b.filename}</td><td>{b.uploader}</td><td>{liveIds.length}</td><td>{liveIds.length}</td><td>{b.failed}</td><td>{liveIds.length?Math.round(done/liveIds.length*100):0}% selesai</td></tr>})}</tbody></table></div>}
   </>
 }
 
