@@ -27,7 +27,9 @@ type Page = 'dashboard' | 'projects' | 'import' | 'reports' | 'users'
 interface User { id: string; name: string; email: string; role: Role; password: string; is_active: boolean; must_change_password: boolean }
 interface Project { id: string; name: string; key_prefix: string; description: string; color: string; created_at: string }
 interface StatusEvent { status: Status; at: string }
-interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; status_history?: StatusEvent[]; import_batch_id?: string }
+interface TaskComment { id: string; author_id: string; author_name: string; text: string; created_at: string }
+interface TaskAttachment { id: string; name: string; type: string; size: number; data_url: string; uploaded_by: string; created_at: string }
+interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; status_history?: StatusEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; import_batch_id?: string }
 interface ImportBatch { id: string; filename: string; uploader: string; created_at: string; success: number; failed: number; task_ids: string[] }
 interface Toast { id: number; text: string; kind: 'success' | 'error' }
 
@@ -471,6 +473,7 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
   task: Task; setTasks: React.Dispatch<React.SetStateAction<Task[]>>; projects: Project[]; users: User[]; currentUser: User; onClose: () => void; notify: (s: string, k?: 'success' | 'error') => void
 }) {
   const [draft, setDraft] = useState(task)
+  const [comment, setComment] = useState('')
   const canEditDetails = currentUser.role !== 'member'
   const save = () => {
     const updated = task.status === draft.status
@@ -481,6 +484,51 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
     onClose()
   }
   const update = (key: keyof Task, value: string) => setDraft(v => ({ ...v, [key]: value }))
+  const addComment = () => {
+    if (!comment.trim()) return
+    setDraft(v => ({
+      ...v,
+      comments: [...(v.comments || []), {
+        id: `c${Date.now()}`,
+        author_id: currentUser.id,
+        author_name: currentUser.name,
+        text: comment.trim(),
+        created_at: new Date().toISOString(),
+      }],
+    }))
+    setComment('')
+  }
+  const addAttachment = (file?: File) => {
+    if (!file) return
+    if (file.size > 2 * 1024 * 1024) {
+      notify('Attachment maksimal 2 MB.', 'error')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      setDraft(v => ({
+        ...v,
+        attachments: [...(v.attachments || []), {
+          id: `a${Date.now()}`,
+          name: file.name,
+          type: file.type,
+          size: file.size,
+          data_url: String(reader.result),
+          uploaded_by: currentUser.name,
+          created_at: new Date().toISOString(),
+        }],
+      }))
+      notify(`${file.name} berhasil dilampirkan`)
+    }
+    reader.onerror = () => notify('Gagal membaca attachment.', 'error')
+    reader.readAsDataURL(file)
+  }
+  const downloadAttachment = (attachment: TaskAttachment) => {
+    const link = document.createElement('a')
+    link.href = attachment.data_url
+    link.download = attachment.name
+    link.click()
+  }
   return <div className="drawer-backdrop" onMouseDown={onClose}><aside className="drawer" onMouseDown={e => e.stopPropagation()}><div className="drawer-head"><div><small>{draft.task_key}</small><h3>Detail Task</h3></div><button onClick={onClose}><X size={20} /></button></div><div className="drawer-body">
     <label>Judul<input value={draft.title} disabled={!canEditDetails} onChange={e => update('title', e.target.value)} /></label>
     <label>Deskripsi<textarea value={draft.description} disabled={!canEditDetails} onChange={e => update('description', e.target.value)} /></label>
@@ -488,6 +536,8 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
     <div className="form-grid"><label>Priority<select value={draft.priority} disabled={!canEditDetails} onChange={e => update('priority', e.target.value)}>{priorityList.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status} onChange={e => update('status', e.target.value)}>{statusList.map(s => <option key={s}>{s}</option>)}</select></label></div>
     <label>Due date<input type="date" value={draft.due_date} disabled={!canEditDetails} onChange={e => update('due_date', e.target.value)} /></label>
     <div className="history"><h4>Riwayat Status</h4><div><span className="timeline-dot" /><p><b>Task dibuat</b><small>{new Date(draft.created_at).toLocaleString('id-ID')}</small></p></div>{(draft.status_history || []).map(event => <div key={`${event.status}-${event.at}`}><span className={`timeline-dot ${event.status === 'Done' ? 'done' : ''}`} /><p><b>{event.status === 'In Progress' ? 'Mulai dikerjakan' : event.status === 'Done' ? 'Diselesaikan' : event.status}</b><small>{new Date(event.at).toLocaleString('id-ID')} · {event.status === 'In Progress' ? 'started_at' : event.status === 'Done' ? 'completed_at' : 'status_at'}</small></p></div>)}</div>
+    <div className="task-section"><h4>Komentar</h4>{(draft.comments || []).map(item => <div className="comment-item" key={item.id}><div className="avatar tiny">{item.author_name.slice(0, 1)}</div><div><b>{item.author_name}</b><small>{new Date(item.created_at).toLocaleString('id-ID')}</small><p>{item.text}</p></div></div>)}<div className="comment-form"><textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Tulis komentar..." /><button className="primary" type="button" onClick={addComment}>Tambah Komentar</button></div></div>
+    <div className="task-section"><h4>Attachment</h4><label className="attachment-upload"><Upload size={16} />Pilih file (maks. 2 MB)<input type="file" onChange={e => addAttachment(e.target.files?.[0])} /></label>{(draft.attachments || []).map(item => <button className="attachment-item" key={item.id} type="button" onClick={() => downloadAttachment(item)}><FileSpreadsheet size={17} /><span><b>{item.name}</b><small>{Math.ceil(item.size / 1024)} KB · {item.uploaded_by}</small></span><Download size={15} /></button>)}</div>
   </div><div className="drawer-footer"><button className="secondary" onClick={onClose}>Batal</button><button className="primary" onClick={save}>Simpan Perubahan</button></div></aside></div>
 }
 

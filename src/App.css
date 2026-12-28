@@ -104,6 +104,20 @@ tbody tr:hover { background:#fafbff }
 .history small { display:block;color:#94a3b8;margin-top:3px }
 .timeline-dot { width:10px;height:10px;border-radius:50%;background:#6c5ce7;flex:none;margin-top:3px }
 .timeline-dot.done { background:#10b981 }
+.task-section { border-top:1px solid var(--border);padding-top:18px;margin-top:20px }
+.task-section h4 { margin:0 0 14px }
+.comment-item { display:flex;gap:10px;margin-bottom:14px }
+.comment-item>div:last-child { flex:1;background:#f8fafc;border-radius:9px;padding:10px }
+.comment-item b,.comment-item small { display:block;font-size:11px }
+.comment-item small { color:#94a3b8;margin-top:2px }
+.comment-item p { margin:7px 0 0;font-size:12px;line-height:1.45 }
+.comment-form textarea { min-height:70px;margin-bottom:8px }
+.attachment-upload { border:1px dashed #d8d6ef;border-radius:9px;padding:12px!important;display:flex!important;align-items:center;gap:8px;cursor:pointer;color:#6c5ce7!important;margin-bottom:10px }
+.attachment-upload input { display:none }
+.attachment-item { width:100%;border:1px solid var(--border);background:#fff;border-radius:9px;padding:10px;display:flex;align-items:center;gap:9px;text-align:left;margin-bottom:8px;color:#475569 }
+.attachment-item span { flex:1 }
+.attachment-item b,.attachment-item small { display:block;font-size:11px }
+.attachment-item small { color:#94a3b8;margin-top:2px }
 .drawer-footer { padding:16px 24px;border-top:1px solid var(--border);margin:0 }
 .login-page { min-height:100vh;display:grid;grid-template-columns:1.1fr .9fr;background:#fff }
 .login-art { background:#171629;position:relative;overflow:hidden;padding:45px }
