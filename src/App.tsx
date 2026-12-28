@@ -29,7 +29,8 @@ interface Project { id: string; name: string; key_prefix: string; description: s
 interface StatusEvent { status: Status; at: string }
 interface TaskComment { id: string; author_id: string; author_name: string; text: string; created_at: string }
 interface TaskAttachment { id: string; name: string; type: string; size: number; data_url: string; uploaded_by: string; created_at: string }
-interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; status_history?: StatusEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; import_batch_id?: string }
+interface ChecklistItem { id: string; text: string; done: boolean }
+interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; status_history?: StatusEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; checklist?: ChecklistItem[]; import_batch_id?: string }
 interface ImportBatch { id: string; filename: string; uploader: string; created_at: string; success: number; failed: number; task_ids: string[] }
 interface Toast { id: number; text: string; kind: 'success' | 'error' }
 
@@ -474,6 +475,7 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
 }) {
   const [draft, setDraft] = useState(task)
   const [comment, setComment] = useState('')
+  const [checklistText, setChecklistText] = useState('')
   const canEditDetails = currentUser.role !== 'member'
   const save = () => {
     const updated = task.status === draft.status
@@ -529,6 +531,17 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
     link.download = attachment.name
     link.click()
   }
+  const addChecklistItem = () => {
+    if (!checklistText.trim()) return
+    setDraft(v => ({ ...v, checklist: [...(v.checklist || []), { id: `c${Date.now()}`, text: checklistText.trim(), done: false }] }))
+    setChecklistText('')
+  }
+  const toggleChecklistItem = (id: string) => {
+    setDraft(v => ({ ...v, checklist: (v.checklist || []).map(item => item.id === id ? { ...item, done: !item.done } : item) }))
+  }
+  const removeChecklistItem = (id: string) => {
+    setDraft(v => ({ ...v, checklist: (v.checklist || []).filter(item => item.id !== id) }))
+  }
   return <div className="drawer-backdrop" onMouseDown={onClose}><aside className="drawer" onMouseDown={e => e.stopPropagation()}><div className="drawer-head"><div><small>{draft.task_key}</small><h3>Detail Task</h3></div><button onClick={onClose}><X size={20} /></button></div><div className="drawer-body">
     <label>Judul<input value={draft.title} disabled={!canEditDetails} onChange={e => update('title', e.target.value)} /></label>
     <label>Deskripsi<textarea value={draft.description} disabled={!canEditDetails} onChange={e => update('description', e.target.value)} /></label>
@@ -536,6 +549,7 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
     <div className="form-grid"><label>Priority<select value={draft.priority} disabled={!canEditDetails} onChange={e => update('priority', e.target.value)}>{priorityList.map(p => <option key={p}>{p}</option>)}</select></label><label>Status<select value={draft.status} onChange={e => update('status', e.target.value)}>{statusList.map(s => <option key={s}>{s}</option>)}</select></label></div>
     <label>Due date<input type="date" value={draft.due_date} disabled={!canEditDetails} onChange={e => update('due_date', e.target.value)} /></label>
     <div className="history"><h4>Riwayat Status</h4><div><span className="timeline-dot" /><p><b>Task dibuat</b><small>{new Date(draft.created_at).toLocaleString('id-ID')}</small></p></div>{(draft.status_history || []).map(event => <div key={`${event.status}-${event.at}`}><span className={`timeline-dot ${event.status === 'Done' ? 'done' : ''}`} /><p><b>{event.status === 'In Progress' ? 'Mulai dikerjakan' : event.status === 'Done' ? 'Diselesaikan' : event.status}</b><small>{new Date(event.at).toLocaleString('id-ID')} · {event.status === 'In Progress' ? 'started_at' : event.status === 'Done' ? 'completed_at' : 'status_at'}</small></p></div>)}</div>
+    <div className="task-section"><h4>Checklist / Subtask</h4>{(draft.checklist || []).length > 0 && <div className="checklist-progress"><span><b>{(draft.checklist || []).filter(i => i.done).length}/{(draft.checklist || []).length}</b> selesai</span><div><i style={{ width: `${(draft.checklist || []).length ? (draft.checklist || []).filter(i => i.done).length / (draft.checklist || []).length * 100 : 0}%` }} /></div></div>}{(draft.checklist || []).map(item => <div className="checklist-item" key={item.id}><input type="checkbox" checked={item.done} onChange={() => toggleChecklistItem(item.id)} /><span className={item.done ? 'done' : ''}>{item.text}</span><button type="button" onClick={() => removeChecklistItem(item.id)}><X size={14} /></button></div>)}<div className="checklist-form"><input value={checklistText} onChange={e => setChecklistText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addChecklistItem() } }} placeholder="Tambahkan checklist..." /><button className="secondary" type="button" onClick={addChecklistItem}><Plus size={15} />Tambah</button></div></div>
     <div className="task-section"><h4>Komentar</h4>{(draft.comments || []).map(item => <div className="comment-item" key={item.id}><div className="avatar tiny">{item.author_name.slice(0, 1)}</div><div><b>{item.author_name}</b><small>{new Date(item.created_at).toLocaleString('id-ID')}</small><p>{item.text}</p></div></div>)}<div className="comment-form"><textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Tulis komentar..." /><button className="primary" type="button" onClick={addComment}>Tambah Komentar</button></div></div>
     <div className="task-section"><h4>Attachment</h4><label className="attachment-upload"><Upload size={16} />Pilih file (maks. 2 MB)<input type="file" onChange={e => addAttachment(e.target.files?.[0])} /></label>{(draft.attachments || []).map(item => <button className="attachment-item" key={item.id} type="button" onClick={() => downloadAttachment(item)}><FileSpreadsheet size={17} /><span><b>{item.name}</b><small>{Math.ceil(item.size / 1024)} KB · {item.uploaded_by}</small></span><Download size={15} /></button>)}</div>
   </div><div className="drawer-footer"><button className="secondary" onClick={onClose}>Batal</button><button className="primary" onClick={save}>Simpan Perubahan</button></div></aside></div>
