@@ -74,6 +74,20 @@ const colorMap: Record<Status, string> = { 'To Do': '#64748b', 'In Progress': '#
 const priorityColor: Record<Priority, string> = { Low: '#64748b', Medium: '#3b82f6', High: '#f59e0b', Critical: '#ef4444' }
 const todayAtLoad = new Date()
 todayAtLoad.setHours(0, 0, 0, 0)
+const todayISO = todayAtLoad.toISOString().slice(0, 10)
+
+function buildCompletionTrend(tasks: Task[]) {
+  return Array.from({ length: 14 }, (_, index) => {
+    const date = new Date(todayAtLoad)
+    date.setDate(date.getDate() - (13 - index))
+    const day = date.toISOString().slice(0, 10)
+    return {
+      day: date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
+      created: tasks.filter(task => task.created_at.slice(0, 10) === day).length,
+      completed: tasks.filter(task => task.completed_at?.slice(0, 10) === day).length,
+    }
+  })
+}
 
 function changeTaskStatus(task: Task, status: Status, at = new Date().toISOString(), actor = 'System') {
   if (task.status === status) return task
@@ -363,7 +377,7 @@ function Dashboard({ tasks, projects, users }: { tasks: Task[]; projects: Projec
     (!toDate || t.due_date <= toDate)
   )
   const done = filtered.filter(t => t.status === 'Done').length
-  const overdue = filtered.filter(t => t.status !== 'Done' && t.due_date < '2026-12-29').length
+  const overdue = filtered.filter(t => t.status !== 'Done' && t.due_date && t.due_date < todayISO).length
   const critical = filtered.filter(t => t.priority === 'Critical' && t.status !== 'Done').length
   const statusData = statusList.map(s => ({ name: s, value: filtered.filter(t => t.status === s).length }))
   const priorityData = priorityList.map(p => ({ name: p, value: filtered.filter(t => t.priority === p).length }))
@@ -371,7 +385,7 @@ function Dashboard({ tasks, projects, users }: { tasks: Task[]; projects: Projec
     const own = filtered.filter(t => t.owner_id === u.id)
     return { name: u.name.split(' ')[0], ...Object.fromEntries(statusList.map(s => [s, own.filter(t => t.status === s).length])) }
   })
-  const trend = Array.from({ length: 14 }, (_, i) => ({ day: `${i + 16} Des`, created: 2 + (i % 3), completed: i < 8 ? 1 + (i % 2) : 2 }))
+  const trend = buildCompletionTrend(filtered)
   return <>
     <PageHead title="Dashboard" subtitle="Ringkasan progres kerja dan beban tim." action={<div className="dashboard-filters">
       <div className="filter-inline"><CalendarDays size={17} /><select value={projectFilter} onChange={e => setProjectFilter(e.target.value)}><option value="all">Semua proyek</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
@@ -996,7 +1010,7 @@ function ReportsPage({ tasks, projects, users, batches, savedViews, setSavedView
     setBatch(saved.batch || 'all')
   }
   const printProject = (project: Project) => {
-    const projectTasks = liveTasks.filter(t => t.project_id === project.id)
+    const projectTasks = filtered.filter(t => t.project_id === project.id)
     const today = new Date().toISOString().slice(0, 10)
     const done = projectTasks.filter(t => t.status === 'Done').length
     const overdue = projectTasks.filter(t => t.status !== 'Done' && t.due_date < today).length
@@ -1040,9 +1054,10 @@ function ReportsPage({ tasks, projects, users, batches, savedViews, setSavedView
         return `<text x="0" y="${y + 13}" font-size="11" fill="#334155">${escapeHtml(item.name)}</text>${segments}<text x="355" y="${y + 13}" font-size="11" fill="#334155">${item.total}</text>`
       }).join('')}</svg>`
       : '<div class="empty-chart">Tidak ada task dengan owner.</div>'
-    const trend = Array.from({ length: 14 }, (_, i) => ({ created: 2 + (i % 3), completed: i < 8 ? 1 + (i % 2) : 2 }))
-    const createdPoints = trend.map((item, i) => `${i * 38 + 10},${95 - item.created * 12}`).join(' ')
-    const completedPoints = trend.map((item, i) => `${i * 38 + 10},${95 - item.completed * 12}`).join(' ')
+    const trend = buildCompletionTrend(projectTasks)
+    const maxTrend = Math.max(...trend.map(item => Math.max(item.created, item.completed)), 1)
+    const createdPoints = trend.map((item, i) => `${i * 38 + 10},${95 - item.created / maxTrend * 70}`).join(' ')
+    const completedPoints = trend.map((item, i) => `${i * 38 + 10},${95 - item.completed / maxTrend * 70}`).join(' ')
     const taskRows = projectTasks.map(t => {
       const isOverdue = t.status !== 'Done' && t.due_date < today
       const owner = users.find(u => u.id === t.owner_id)?.name || 'Unassigned'
@@ -1091,7 +1106,13 @@ function ReportsPage({ tasks, projects, users, batches, savedViews, setSavedView
     </div>
     <div className="tabs"><button className={tab==='progress'?'active':''} onClick={()=>setTab('progress')}>Project Progress Summary</button><button className={tab==='risk'?'active':''} onClick={()=>setTab('risk')}>Overdue & At-Risk</button><button className={tab==='audit'?'active':''} onClick={()=>setTab('audit')}>Import Batch Audit</button></div>
     {tab==='progress' && <div className="table-card"><table><thead><tr><th>Proyek</th><th>Total</th><th>Done</th><th>In Progress</th><th>Overdue</th><th>% Selesai</th><th>PDF</th></tr></thead><tbody>{projects.filter(p=>selectedProject==='all'||p.id===selectedProject).map(p=>{const ts=filtered.filter(t=>t.project_id===p.id), done=ts.filter(t=>t.status==='Done').length, overdue=ts.filter(t=>t.status!== 'Done'&&t.due_date<new Date().toISOString().slice(0,10)).length; return <tr key={p.id}><td><b>{p.name}</b><span>{p.key_prefix}</span></td><td>{ts.length}</td><td>{done}</td><td>{ts.filter(t=>t.status==='In Progress').length}</td><td className="danger-text">{overdue}</td><td><div className="progress"><span style={{width:`${ts.length?done/ts.length*100:0}%`}} /></div>{ts.length?Math.round(done/ts.length*100):0}%</td><td><button className="secondary pdf-button" onClick={()=>printProject(p)}><Printer size={14}/>Export PDF</button></td></tr>})}</tbody></table></div>}
-    {tab==='risk' && <div className="table-card"><table><thead><tr><th>Task</th><th>Project</th><th>Owner</th><th>Due date</th><th>Prioritas</th></tr></thead><tbody>{filtered.filter(t=>liveProjectIds.has(t.project_id)&&t.status!== 'Done'&&t.due_date<'2027-01-02').map(t=> <tr key={t.id}><td><b>{t.task_key}</b><span>{t.title}</span></td><td>{projects.find(p=>p.id===t.project_id)?.name}</td><td>{users.find(u=>u.id===t.owner_id)?.name||'Unassigned'}</td><td className="danger-text">{t.due_date}</td><td><Badge text={t.priority} kind="priority"/></td></tr>)}</tbody></table></div>}
+    {tab==='risk' && <div className="table-card"><table><thead><tr><th>Task</th><th>Project</th><th>Owner</th><th>Due date</th><th>Prioritas</th></tr></thead><tbody>{filtered.filter(t=>{
+      if (!liveProjectIds.has(t.project_id) || t.status === 'Done' || !t.due_date) return false
+      const due = new Date(`${t.due_date}T00:00:00`)
+      const limit = new Date(todayAtLoad)
+      limit.setDate(limit.getDate() + 3)
+      return due <= limit
+    }).map(t=> <tr key={t.id}><td><b>{t.task_key}</b><span>{t.title}</span></td><td>{projects.find(p=>p.id===t.project_id)?.name}</td><td>{users.find(u=>u.id===t.owner_id)?.name||'Unassigned'}</td><td className="danger-text">{t.due_date}</td><td><Badge text={t.priority} kind="priority"/></td></tr>)}</tbody></table></div>}
     {tab==='audit' && <div className="table-card"><table><thead><tr><th>File</th><th>Pengunggah</th><th>Task</th><th>Sukses</th><th>Gagal</th><th>Progres</th></tr></thead><tbody>{visibleBatches.map(b=>{const liveIds=b.task_ids.filter(id=>filtered.some(t=>t.id===id)); const done=filtered.filter(t=>liveIds.includes(t.id)&&t.status==='Done').length; return <tr key={b.id}><td><FileSpreadsheet size={16}/>{b.filename}</td><td>{b.uploader}</td><td>{liveIds.length}</td><td>{liveIds.length}</td><td>{b.failed}</td><td>{liveIds.length?Math.round(done/liveIds.length*100):0}% selesai</td></tr>})}</tbody></table></div>}
   </>
 }
