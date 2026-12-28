@@ -1,0 +1,29 @@
+[
+  {
+    "id": "u1",
+    "name": "Nadia Admin",
+    "email": "admin@planora.local",
+    "role": "admin",
+    "password_hash": "$2b$10$sglAJbZRc/jHIJVKQ5p30OO14wiPBv05kvrj6NhzzY4SScytKKenG",
+    "is_active": true,
+    "must_change_password": false
+  },
+  {
+    "id": "u2",
+    "name": "Rafi Manager",
+    "email": "manager@planora.local",
+    "role": "manager",
+    "password_hash": "$2b$10$9U4IJsAUpVQNbDT7UO5wx.74.mrh9UQF7.xFfKUm9TaDiOeo8/WCi",
+    "is_active": true,
+    "must_change_password": false
+  },
+  {
+    "id": "u3",
+    "name": "Dina Member",
+    "email": "member@planora.local",
+    "role": "member",
+    "password_hash": "$2b$10$x3Ws0DaVBARkiErt4krAvu6pZCncQJi8id6ph6C2QoJzuGdvCSp8G",
+    "is_active": true,
+    "must_change_password": false
+  }
+]

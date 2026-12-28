@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AreaChart, Area, BarChart, Bar, CartesianGrid, Cell, Legend, PieChart, Pie,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -128,6 +128,30 @@ function readStore<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || '') as T } catch { return fallback }
 }
 
+class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
+  const token = localStorage.getItem('planora-token')
+  const response = await fetch(`${apiUrl}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
+    },
+  })
+  const data = await response.json().catch(() => ({ error: 'Respons API tidak valid.' }))
+  if (!response.ok) throw new ApiError(data.error || 'Permintaan API gagal.', response.status)
+  return data as T
+}
+
 function canAccessPage(role: Role, page: Page) {
   if (role === 'admin') return true
   if (role === 'manager') return page !== 'users'
@@ -204,11 +228,11 @@ function App() {
   }, [theme])
   useEffect(() => { localStorage.setItem('planora-current', JSON.stringify(currentUser)) }, [currentUser])
 
-  const notify = (text: string, kind: 'success' | 'error' = 'success') => {
+  const notify = useCallback((text: string, kind: 'success' | 'error' = 'success') => {
     const id = Date.now()
     setToasts(v => [...v, { id, text, kind }])
     setTimeout(() => setToasts(v => v.filter(t => t.id !== id)), 3200)
-  }
+  }, [])
 
   const logout = () => { setCurrentUser(null); setPage('dashboard'); notify('Anda telah keluar') }
   const login = async (email: string, password: string) => {
@@ -299,7 +323,7 @@ function App() {
           {activePage === 'projects' && <ProjectsPage key={targetProjectId} initialProjectId={targetProjectId} tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} setBatches={setBatches} users={users} savedViews={savedViews} setSavedViews={setSavedViews} onTaskClick={setDrawerTask} notify={notify} currentUser={currentUser} />}
           {activePage === 'import' && <ImportPage tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} users={users} batches={activeBatches} setBatches={setBatches} currentUser={currentUser} notify={notify} />}
           {activePage === 'reports' && <ReportsPage tasks={activeTasks} projects={projects} users={users} batches={activeBatches} savedViews={savedViews} setSavedViews={setSavedViews} />}
-          {activePage === 'users' && currentUser.role === 'admin' && <UsersPage users={users} setUsers={setUsers} notify={notify} />}
+          {activePage === 'users' && currentUser.role === 'admin' && <UsersPage users={users} setUsers={setUsers} currentUser={currentUser} notify={notify} />}
         </div>
       </main>
       {drawerTask && <TaskDrawer task={drawerTask} tasks={activeTasks} setTasks={setTasks} projects={projects} users={users} currentUser={currentUser} onClose={() => setDrawerTask(null)} notify={notify} />}
@@ -1072,25 +1096,114 @@ function ReportsPage({ tasks, projects, users, batches, savedViews, setSavedView
   </>
 }
 
-function UsersPage({ users, setUsers, notify }: { users: User[]; setUsers: React.Dispatch<React.SetStateAction<User[]>>; notify: (s: string, k?: 'success'|'error')=>void }) {
+function UsersPage({ users, setUsers, currentUser, notify }: {
+  users: User[]
+  setUsers: React.Dispatch<React.SetStateAction<User[]>>
+  currentUser: User
+  notify: (s: string, k?: 'success'|'error')=>void
+}) {
   const [showCreate, setShowCreate] = useState(false)
-  const toggle = (u: User) => { setUsers(v=>v.map(x=>x.id===u.id?{...x,is_active:!x.is_active}:x)); notify(`Akun ${u.name} ${u.is_active?'dinonaktifkan':'diaktifkan'}`) }
-  const create = (name:string,email:string,role:Role,password:string) => { setUsers(v=>[...v,{id:`u${Date.now()}`,name,email,role,password,is_active:true,must_change_password:true}]); setShowCreate(false); notify('Akun baru dibuat') }
+  const [resetUser, setResetUser] = useState<User | null>(null)
+  const [query, setQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
+  useEffect(() => {
+    void apiRequest<{ users: User[] }>('/api/users')
+      .then(data => setUsers(data.users))
+      .catch(error => notify((error as Error).message || 'Gagal memuat pengguna.', 'error'))
+  }, [setUsers, notify])
+  const visibleUsers = users.filter(user =>
+    `${user.name} ${user.email}`.toLowerCase().includes(query.toLowerCase()) &&
+    (roleFilter === 'all' || user.role === roleFilter) &&
+    (statusFilter === 'all' || (statusFilter === 'active' ? user.is_active : !user.is_active))
+  )
+  const toggle = async (u: User) => {
+    if (u.id === currentUser.id) {
+      notify('Admin tidak dapat menonaktifkan akun sendiri.', 'error')
+      return
+    }
+    const action = u.is_active ? 'menonaktifkan' : 'mengaktifkan'
+    if (!window.confirm(`Yakin ingin ${action} akun ${u.name}?`)) return
+    try {
+      const data = await apiRequest<{ user: User }>(`/api/users/${u.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: !u.is_active }),
+      })
+      setUsers(v => v.map(x => x.id === u.id ? data.user : x))
+      notify(`Akun ${u.name} ${u.is_active ? 'dinonaktifkan' : 'diaktifkan'}`)
+    } catch (error) {
+      notify((error as Error).message, 'error')
+    }
+  }
+  const changeRole = async (u: User, role: Role) => {
+    if (u.id === currentUser.id && role !== 'admin') {
+      notify('Admin tidak dapat menurunkan akun sendiri.', 'error')
+      return
+    }
+    try {
+      const data = await apiRequest<{ user: User }>(`/api/users/${u.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      })
+      setUsers(v => v.map(x => x.id === u.id ? data.user : x))
+      notify('Role diperbarui')
+    } catch (error) {
+      notify((error as Error).message, 'error')
+    }
+  }
+  const create = async (name:string,email:string,role:Role,password:string) => {
+    try {
+      const data = await apiRequest<{ user: User }>('/api/users', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, role, password }),
+      })
+      setUsers(v => [...v, data.user])
+      setShowCreate(false)
+      notify('Akun baru dibuat')
+    } catch (error) {
+      notify((error as Error).message, 'error')
+    }
+  }
+  const resetPassword = async (u: User, password: string) => {
+    try {
+      const data = await apiRequest<{ user: User }>(`/api/users/${u.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ password }),
+      })
+      setUsers(v => v.map(x => x.id === u.id ? data.user : x))
+      setResetUser(null)
+      notify(`Password ${u.name} berhasil direset`)
+    } catch (error) {
+      notify((error as Error).message, 'error')
+    }
+  }
   return <>
     <PageHead title="Manajemen Pengguna" subtitle="Kelola akun, role, dan akses workspace." action={<button className="primary" onClick={()=>setShowCreate(true)}><Plus size={17}/>Tambah Pengguna</button>} />
-    <div className="table-card"><table><thead><tr><th>Pengguna</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map(u=><tr key={u.id}><td><div className="user-cell"><div className="avatar">{u.name.slice(0,1)}</div><b>{u.name}</b></div></td><td>{u.email}</td><td><select value={u.role} onChange={e=>{setUsers(v=>v.map(x=>x.id===u.id?{...x,role:e.target.value as Role}:x)); notify('Role diperbarui')}}><option>admin</option><option>manager</option><option>member</option></select></td><td><span className={u.is_active?'status-active':'status-inactive'}>{u.is_active?'Aktif':'Nonaktif'}</span></td><td><button className="secondary" onClick={()=>toggle(u)}>{u.is_active?'Nonaktifkan':'Aktifkan'}</button></td></tr>)}</tbody></table></div>
+    <div className="user-filters"><div className="toolbar-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Cari nama atau email..." /></div><select value={roleFilter} onChange={e => setRoleFilter(e.target.value)}><option value="all">Semua Role</option><option>admin</option><option>manager</option><option>member</option></select><select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="all">Semua Status</option><option value="active">Aktif</option><option value="inactive">Nonaktif</option></select><span>{visibleUsers.length} pengguna</span></div>
+    <div className="table-card"><table><thead><tr><th>Pengguna</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{visibleUsers.map(u=><tr key={u.id}><td><div className="user-cell"><div className="avatar">{u.name.slice(0,1)}</div><b>{u.name}</b></div></td><td>{u.email}</td><td><select value={u.role} disabled={u.id === currentUser.id} onChange={e=>void changeRole(u,e.target.value as Role)}><option>admin</option><option>manager</option><option>member</option></select></td><td><span className={u.is_active?'status-active':'status-inactive'}>{u.is_active?'Aktif':'Nonaktif'}</span></td><td><div className="row-actions"><button className="secondary" onClick={()=>setResetUser(u)}>Reset Password</button><button className="secondary" disabled={u.id === currentUser.id} onClick={()=>void toggle(u)}>{u.is_active?'Nonaktifkan':'Aktifkan'}</button></div></td></tr>)}</tbody></table></div>
     {showCreate && <UserModal onClose={()=>setShowCreate(false)} onCreate={create}/>}
+    {resetUser && <ResetPasswordModal user={resetUser} onClose={()=>setResetUser(null)} onReset={resetPassword}/>}
   </>
 }
 function UserModal({onClose,onCreate}:{onClose:()=>void;onCreate:(n:string,e:string,r:Role,p:string)=>void}) {
-  const [name,setName]=useState(''),[email,setEmail]=useState(''),[role,setRole]=useState<Role>('member'),[password,setPassword]=useState('')
-  return <div className="modal-backdrop"><form className="modal" onSubmit={e=>{e.preventDefault();onCreate(name,email,role,password)}}><div className="modal-head"><h3>Tambah Pengguna</h3><button type="button" onClick={onClose}><X size={18}/></button></div><label>Nama<input value={name} onChange={e=>setName(e.target.value)} required/></label><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>Role<select value={role} onChange={e=>setRole(e.target.value as Role)}><option>admin</option><option>manager</option><option>member</option></select></label><label>Password sementara<input value={password} onChange={e=>setPassword(e.target.value)} required/></label><div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Batal</button><button className="primary">Buat Akun</button></div></form></div>
+  const [name,setName]=useState(''),[email,setEmail]=useState(''),[role,setRole]=useState<Role>('member'),[password,setPassword]=useState(''),[confirm,setConfirm]=useState('')
+  const validPassword = password.length >= 8 && /[A-Z]/.test(password) && /[a-z]/.test(password) && /\d/.test(password)
+  return <div className="modal-backdrop"><form className="modal" onSubmit={e=>{e.preventDefault();if(!validPassword||password!==confirm)return;void onCreate(name,email.trim().toLowerCase(),role,password)}}><div className="modal-head"><h3>Tambah Pengguna</h3><button type="button" onClick={onClose}><X size={18}/></button></div><label>Nama<input value={name} onChange={e=>setName(e.target.value)} required/></label><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>Role<select value={role} onChange={e=>setRole(e.target.value as Role)}><option>admin</option><option>manager</option><option>member</option></select></label><label>Password sementara<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/><small className={validPassword?'password-valid':'password-help'}>Minimal 8 karakter, huruf besar, kecil, dan angka.</small></label><label>Konfirmasi password<input type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} required/><small className={confirm && confirm===password?'password-valid':'password-help'}>{confirm && confirm!==password?'Password tidak sama.':'Ulangi password sementara.'}</small></label><div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Batal</button><button className="primary" disabled={!validPassword||password!==confirm}>Buat Akun</button></div></form></div>
+}
+
+function ResetPasswordModal({user,onClose,onReset}:{user:User;onClose:()=>void;onReset:(u:User,p:string)=>void}) {
+  const [password,setPassword]=useState('')
+  const [confirm,setConfirm]=useState('')
+  const validPassword=password.length>=8&&/[A-Z]/.test(password)&&/[a-z]/.test(password)&&/\d/.test(password)
+  return <div className="modal-backdrop"><form className="modal" onSubmit={e=>{e.preventDefault();if(validPassword&&password===confirm)onReset(user,password)}}><div className="modal-head"><h3>Reset Password</h3><button type="button" onClick={onClose}><X size={18}/></button></div><p className="modal-description">Password baru untuk <b>{user.name}</b>. Akun akan wajib mengganti password saat login berikutnya.</p><label>Password baru<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/><small className={validPassword?'password-valid':'password-help'}>Minimal 8 karakter, huruf besar, kecil, dan angka.</small></label><label>Konfirmasi password<input type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} required/></label><div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Batal</button><button className="primary" disabled={!validPassword||password!==confirm}>Reset Password</button></div></form></div>
 }
 
 function PasswordModal({user,setUsers,setCurrentUser,onClose,notify}:{user:User;setUsers:React.Dispatch<React.SetStateAction<User[]>>;setCurrentUser:React.Dispatch<React.SetStateAction<User|null>>;onClose:()=>void;notify:(s:string,k?:'success'|'error')=>void}) {
   const [password,setPassword]=useState('')
-  const submit=(e:React.FormEvent)=>{e.preventDefault();setUsers(v=>v.map(u=>u.id===user.id?{...u,password,must_change_password:false}:u));setCurrentUser(v=>v?{...v,password,must_change_password:false}:v);onClose();notify('Password berhasil diperbarui')}
-  return <div className="modal-backdrop"><form className="modal" onSubmit={submit}><div className="modal-head"><h3>Ganti Password Wajib</h3></div><p>Untuk keamanan, buat password baru sebelum melanjutkan.</p><label>Password baru<input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} required/></label><button className="primary wide">Perbarui Password</button></form></div>
+  const [confirm,setConfirm]=useState('')
+  const validPassword=password.length>=8&&/[A-Z]/.test(password)&&/[a-z]/.test(password)&&/\d/.test(password)
+  const submit=async(e:React.FormEvent)=>{e.preventDefault();if(!validPassword||password!==confirm)return;try{const data=await apiRequest<{user:User}>('/api/auth/change-password',{method:'POST',body:JSON.stringify({password})});setUsers(v=>v.map(u=>u.id===user.id?data.user:u));setCurrentUser(data.user);onClose();notify('Password berhasil diperbarui')}catch(error){notify((error as Error).message,'error')}}
+  return <div className="modal-backdrop"><form className="modal" onSubmit={submit}><div className="modal-head"><h3>Ganti Password Wajib</h3></div><p>Untuk keamanan, buat password baru sebelum melanjutkan.</p><label>Password baru<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/><small className={validPassword?'password-valid':'password-help'}>Minimal 8 karakter, huruf besar, kecil, dan angka.</small></label><label>Konfirmasi password<input type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} required/></label><button className="primary wide" disabled={!validPassword||password!==confirm}>Perbarui Password</button></form></div>
 }
 
 export default App
