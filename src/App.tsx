@@ -7,7 +7,7 @@ import {
   AlertCircle, BarChart3, Bell, CalendarDays, CheckCircle2, ClipboardList, Copy,
   Download, FileSpreadsheet, FolderKanban, LayoutDashboard, List, LogOut, Menu,
   MoreHorizontal, Plus, Printer, RotateCcw, Search, Settings, ShieldCheck,
-  Sparkles, Upload, UserRound, Users, X,
+  Moon, Sparkles, Sun, Upload, UserRound, Users, X,
 } from 'lucide-react'
 import {
   DndContext, PointerSensor, closestCorners, useSensor, useSensors,
@@ -151,6 +151,7 @@ function App() {
   const [searchQuery, setSearchQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [targetProjectId, setTargetProjectId] = useState('')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem('planora-theme') === 'dark' ? 'dark' : 'light')
   const activePage = currentUser && canAccessPage(currentUser.role, page) ? page : 'dashboard'
   const activeTasks = useMemo(() => tasks.filter(t => projects.some(p => p.id === t.project_id)), [tasks, projects])
   const activeBatches = useMemo(() => batches.map(batch => {
@@ -197,6 +198,10 @@ function App() {
   useEffect(() => { localStorage.setItem('planora-tasks', JSON.stringify(activeTasks)) }, [activeTasks])
   useEffect(() => { localStorage.setItem('planora-batches', JSON.stringify(activeBatches)) }, [activeBatches])
   useEffect(() => { localStorage.setItem('planora-saved-views', JSON.stringify(savedViews)) }, [savedViews])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('planora-theme', theme)
+  }, [theme])
   useEffect(() => { localStorage.setItem('planora-current', JSON.stringify(currentUser)) }, [currentUser])
 
   const notify = (text: string, kind: 'success' | 'error' = 'success') => {
@@ -284,6 +289,7 @@ function App() {
           }}><span className={`search-kind ${result.kind}`}>{result.kind === 'task' ? <ClipboardList size={14} /> : result.kind === 'project' ? <FolderKanban size={14} /> : <UserRound size={14} />}</span><span><b>{result.label}</b><small>{result.detail}</small></span></button>) : <div className="search-empty">Tidak ada hasil untuk "{searchQuery}".</div>}</div>}</div>
           <div className="topbar-actions">
             <button className="icon-button notification-button" onClick={() => setNotificationOpen(v => !v)}><Bell size={19} />{reminderItems.length > 0 && <span>{reminderItems.length}</span>}</button>
+            <button className="icon-button" aria-label={theme === 'light' ? 'Aktifkan dark mode' : 'Aktifkan light mode'} onClick={() => setTheme(v => v === 'light' ? 'dark' : 'light')}>{theme === 'light' ? <Moon size={19} /> : <Sun size={19} />}</button>
             <button className="icon-button"><Settings size={19} /></button><div className="avatar small">{currentUser.name.slice(0, 1)}</div>
             {notificationOpen && <div className="notification-panel"><div className="notification-head"><b>Reminder Task</b><span>{reminderItems.length} aktif</span></div>{reminderItems.length ? reminderItems.map(item => <div className={`notification-item ${item.kind}`} key={item.id}><div><b>{item.task.task_key}</b><span>{item.task.title}</span><small>{item.text}</small></div><button onClick={() => setDismissedNotifications(v => [...v, item.id])}><X size={14} /></button></div>) : <div className="notification-empty"><CheckCircle2 size={28} /><p>Tidak ada reminder aktif.</p></div>}</div>}
           </div>

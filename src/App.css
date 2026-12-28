@@ -271,3 +271,14 @@ tbody tr:hover { background:#fafbff }
   .steps{gap:8px}.step b{display:none}.mapping-grid{grid-template-columns:1fr}.report-filter{flex-direction:column}.export-actions{flex-wrap:wrap}
 }
 @media print { .sidebar,.topbar,.page-head .export-actions,.report-filter,.tabs{display:none!important}main{margin:0;width:100%}.content{padding:10px}.table-card{border:0} }
+:root[data-theme='dark'] { --border:#334155; --muted:#94a3b8; --bg:#0f172a; --surface:#1e293b }
+:root[data-theme='dark'] body { background:#0f172a;color:#e2e8f0 }
+:root[data-theme='dark'] .topbar,:root[data-theme='dark'] .kpi-card,:root[data-theme='dark'] .chart-card,:root[data-theme='dark'] .table-card,:root[data-theme='dark'] .history-card,:root[data-theme='dark'] .wizard,:root[data-theme='dark'] .modal,:root[data-theme='dark'] .drawer,:root[data-theme='dark'] .notification-panel,:root[data-theme='dark'] .global-search-results { background:#1e293b;border-color:#334155;color:#e2e8f0 }
+:root[data-theme='dark'] .content,:root[data-theme='dark'] .login-form-wrap { background:#0f172a }
+:root[data-theme='dark'] .task-card,:root[data-theme='dark'] .kanban-column,:root[data-theme='dark'] .report-filter,:root[data-theme='dark'] .upload-zone,:root[data-theme='dark'] .comment-item>div:last-child,:root[data-theme='dark'] .rollback-preview { background:#172033;border-color:#334155;color:#e2e8f0 }
+:root[data-theme='dark'] input,:root[data-theme='dark'] select,:root[data-theme='dark'] textarea { background:#0f172a!important;border-color:#334155!important;color:#e2e8f0!important }
+:root[data-theme='dark'] th,:root[data-theme='dark'] .segmented,:root[data-theme='dark'] .demo-accounts { background:#172033;color:#94a3b8 }
+:root[data-theme='dark'] td,:root[data-theme='dark'] .page-head h1,:root[data-theme='dark'] .login-form h2,:root[data-theme='dark'] .chart-card h3,:root[data-theme='dark'] .task-card h4 { color:#e2e8f0 }
+:root[data-theme='dark'] .secondary,:root[data-theme='dark'] .icon-button,:root[data-theme='dark'] .notification-item,:root[data-theme='dark'] .global-search-results button { color:#cbd5e1 }
+:root[data-theme='dark'] .secondary { background:#1e293b;border-color:#334155 }
+:root[data-theme='dark'] .notification-item { border-color:#334155 }
