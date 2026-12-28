@@ -22,8 +22,8 @@
     "name": "Dina Member",
     "email": "member@planora.local",
     "role": "member",
-    "password_hash": "$2b$10$x3Ws0DaVBARkiErt4krAvu6pZCncQJi8id6ph6C2QoJzuGdvCSp8G",
+    "password_hash": "$2b$10$.z3X8q9BNRM8FZeCQph1VOMjdJz/xIFlRza46GZDHEo2.I2MucuGK",
     "is_active": true,
-    "must_change_password": false
+    "must_change_password": true
   }
 ]

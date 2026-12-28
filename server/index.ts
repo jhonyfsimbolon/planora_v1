@@ -28,7 +28,7 @@ app.disable('x-powered-by')
 app.use(helmet())
 app.use(cors({
   origin: (origin, callback) => {
-    const allowed = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(value => value.trim())
+    const allowed = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173').split(',').map(value => value.trim())
     callback(null, !origin || allowed.includes(origin))
   },
   credentials: true,
