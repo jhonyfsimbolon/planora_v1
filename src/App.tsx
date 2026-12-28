@@ -234,6 +234,7 @@ function ProjectsPage({ tasks, setTasks, projects, setProjects, setBatches, user
   const [view, setView] = useState<'board' | 'list' | 'manage'>('board')
   const [projectModal, setProjectModal] = useState<Project | 'new' | null>(null)
   const [duplicateProject, setDuplicateProject] = useState<Project | null>(null)
+  const [taskModal, setTaskModal] = useState(false)
   const [query, setQuery] = useState('')
   const projectTasks = tasks.filter(t => t.project_id === projectId && t.title.toLowerCase().includes(query.toLowerCase()))
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
@@ -307,8 +308,34 @@ function ProjectsPage({ tasks, setTasks, projects, setProjects, setBatches, user
     setDuplicateProject(null)
     notify(`Proyek ${name} berhasil diduplikasi dengan ${duplicatedTasks.length} task`)
   }
+  const createTask = (draft: Omit<Task, 'id' | 'task_key' | 'created_at' | 'status_history'>) => {
+    const project = projects.find(p => p.id === draft.project_id)
+    if (!project) {
+      notify('Proyek task tidak ditemukan.', 'error')
+      return
+    }
+    const createdAt = new Date().toISOString()
+    const targetIndex = statusList.indexOf(draft.status)
+    const statusHistory = statusList.slice(0, targetIndex + 1).map(status => ({ status, at: createdAt }))
+    const nextNumber = tasks
+      .filter(t => t.project_id === project.id)
+      .reduce((max, task) => Math.max(max, Number(task.task_key.split('-').pop()) || 0), 100) + 1
+    const task: Task = {
+      ...draft,
+      id: `t${Date.now()}`,
+      task_key: `${project.key_prefix}-${nextNumber}`,
+      created_at: createdAt,
+      started_at: targetIndex >= 1 ? createdAt : undefined,
+      completed_at: draft.status === 'Done' ? createdAt : undefined,
+      status_history: statusHistory,
+    }
+    setTasks(v => [...v, task])
+    setProjectId(project.id)
+    setTaskModal(false)
+    notify(`${task.task_key} berhasil dibuat`)
+  }
   return <>
-    <PageHead title="Projects / Kanban" subtitle="Kelola pekerjaan dan pantau progres setiap proyek." action={currentUser.role !== 'member' ? <button className="primary" onClick={() => setProjectModal('new')}><Plus size={17} />Proyek Baru</button> : undefined} />
+    <PageHead title="Projects / Kanban" subtitle="Kelola pekerjaan dan pantau progres setiap proyek." action={currentUser.role !== 'member' ? <div className="page-actions"><button className="secondary" onClick={() => setTaskModal(true)}><Plus size={17} />Tambah Task</button><button className="primary" onClick={() => setProjectModal('new')}><Plus size={17} />Proyek Baru</button></div> : undefined} />
     <div className="project-toolbar">
       <select value={projectId} onChange={e => setProjectId(e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name} · {p.key_prefix}</option>)}</select>
       <div className="toolbar-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Filter task..." /></div>
@@ -319,6 +346,7 @@ function ProjectsPage({ tasks, setTasks, projects, setProjects, setBatches, user
       <div className="table-card"><table><thead><tr><th>Task</th><th>Project</th><th>Owner</th><th>Priority</th><th>Status</th><th>Due Date</th></tr></thead><tbody>{projectTasks.map(t => <tr key={t.id} onClick={() => onTaskClick(t)}><td><b>{t.task_key}</b><span>{t.title}</span></td><td>{projects.find(p => p.id === t.project_id)?.name}</td><td>{users.find(u => u.id === t.owner_id)?.name || 'Unassigned'}</td><td><Badge text={t.priority} kind="priority" /></td><td><Badge text={t.status} kind="status" /></td><td>{t.due_date}</td></tr>)}</tbody></table></div>}
     {projectModal && <ProjectModal project={projectModal === 'new' ? undefined : projectModal} onClose={() => setProjectModal(null)} onSave={saveProject} />}
     {duplicateProject && <DuplicateProjectModal project={duplicateProject} onClose={() => setDuplicateProject(null)} onDuplicate={duplicateProjectWithTasks} />}
+    {taskModal && <TaskModal projectId={projectId} projects={projects} users={users} onClose={() => setTaskModal(false)} onCreate={createTask} />}
   </>
 }
 
@@ -345,6 +373,39 @@ function ProjectModal({ project, onClose, onSave }: { project?: Project; onClose
   const [prefix, setPrefix] = useState(project?.key_prefix || '')
   const [description, setDescription] = useState(project?.description || '')
   return <div className="modal-backdrop"><form className="modal" onSubmit={e => { e.preventDefault(); onSave(name, prefix, description) }}><div className="modal-head"><h3>{project ? 'Edit Proyek' : 'Proyek Baru'}</h3><button type="button" onClick={onClose}><X size={18} /></button></div><label>Nama proyek<input value={name} onChange={e => setName(e.target.value)} required /></label><label>Key prefix<input value={prefix} onChange={e => setPrefix(e.target.value.toUpperCase())} maxLength={5} placeholder="DEV" required /></label><label>Description<textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Deskripsi singkat proyek..." /></label><div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Batal</button><button className="primary" type="submit">{project ? 'Simpan Perubahan' : 'Buat Proyek'}</button></div></form></div>
+}
+
+function TaskModal({ projectId, projects, users, onClose, onCreate }: {
+  projectId: string
+  projects: Project[]
+  users: User[]
+  onClose: () => void
+  onCreate: (draft: Omit<Task, 'id' | 'task_key' | 'created_at' | 'status_history'>) => void
+}) {
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [selectedProject, setSelectedProject] = useState(projectId || projects[0]?.id || '')
+  const [ownerId, setOwnerId] = useState('')
+  const [priority, setPriority] = useState<Priority>('Medium')
+  const [dueDate, setDueDate] = useState('')
+  const [status, setStatus] = useState<Status>('To Do')
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    onCreate({ title, description, project_id: selectedProject, owner_id: ownerId || undefined, priority, due_date: dueDate, status })
+  }
+  return <div className="modal-backdrop"><form className="modal task-modal" onSubmit={submit}>
+    <div className="modal-head"><h3>Tambah Task Baru</h3><button type="button" onClick={onClose}><X size={18} /></button></div>
+    <label>Judul task<input value={title} onChange={e => setTitle(e.target.value)} required placeholder="Contoh: Siapkan desain halaman utama" /></label>
+    <label>Description<textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Deskripsi, tujuan, atau catatan task..." /></label>
+    <div className="form-grid">
+      <label>Project<select value={selectedProject} onChange={e => setSelectedProject(e.target.value)} required>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <label>Owner<select value={ownerId} onChange={e => setOwnerId(e.target.value)}><option value="">Unassigned</option>{users.filter(u => u.is_active).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
+      <label>Priority<select value={priority} onChange={e => setPriority(e.target.value as Priority)}>{priorityList.map(p => <option key={p}>{p}</option>)}</select></label>
+      <label>Status<select value={status} onChange={e => setStatus(e.target.value as Status)}>{statusList.map(s => <option key={s}>{s}</option>)}</select></label>
+    </div>
+    <label>Due date<input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>
+    <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Batal</button><button className="primary" type="submit">Buat Task</button></div>
+  </form></div>
 }
 
 function DuplicateProjectModal({ project, onClose, onDuplicate }: {
