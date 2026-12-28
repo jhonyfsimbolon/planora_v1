@@ -163,6 +163,15 @@ tbody tr:hover { background:#fafbff }
 .activity-item p b { color:#334155 }
 .activity-item p small { display:block;color:#94a3b8;margin-top:2px }
 .empty-log { color:#94a3b8;font-size:11px }
+.rollback-status { display:inline-flex;padding:4px 8px;border-radius:20px;background:#fff1f2;color:#be123c;font-size:10px;font-weight:700 }
+.muted-text { color:#94a3b8;font-size:10px }
+.rollback-preview { max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:9px;padding:8px;background:#f8fafc }
+.rollback-preview>div { display:flex;gap:8px;padding:7px;border-bottom:1px solid var(--border);font-size:11px }
+.rollback-preview>div:last-child { border-bottom:0 }
+.rollback-preview b { color:#6c5ce7 }
+.rollback-preview span { color:#475569 }
+.rollback-preview small { display:block;padding:8px;color:#94a3b8 }
+.danger-button { background:#dc2626 }
 .drawer-footer { padding:16px 24px;border-top:1px solid var(--border);margin:0 }
 .login-page { min-height:100vh;display:grid;grid-template-columns:1.1fr .9fr;background:#fff }
 .login-art { background:#171629;position:relative;overflow:hidden;padding:45px }

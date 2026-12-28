@@ -32,7 +32,7 @@ interface TaskAttachment { id: string; name: string; type: string; size: number;
 interface ChecklistItem { id: string; text: string; done: boolean }
 interface ActivityEvent { id: string; field: string; from: string; to: string; actor: string; at: string }
 interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; status_history?: StatusEvent[]; activity_log?: ActivityEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; checklist?: ChecklistItem[]; import_batch_id?: string }
-interface ImportBatch { id: string; filename: string; uploader: string; created_at: string; success: number; failed: number; task_ids: string[] }
+interface ImportBatch { id: string; filename: string; uploader: string; created_at: string; success: number; failed: number; task_ids: string[]; rolled_back_by?: string; rolled_back_at?: string }
 interface Toast { id: number; text: string; kind: 'success' | 'error' }
 
 const seedUsers: User[] = [
@@ -659,6 +659,7 @@ function ImportPage({ tasks, setTasks, projects, setProjects, users, batches, se
   const [mapping, setMapping] = useState<Record<string, string>>({})
   const [filename, setFilename] = useState('')
   const [autoCreate, setAutoCreate] = useState(true)
+  const [rollbackConfirm, setRollbackConfirm] = useState<ImportBatch | null>(null)
   const parseFile = (file: File) => {
     if (file.size > 10 * 1024 * 1024) return notify('Ukuran file melebihi 10 MB.', 'error')
     setFilename(file.name)
@@ -723,7 +724,16 @@ function ImportPage({ tasks, setTasks, projects, setProjects, users, batches, se
     notify(`${added.length} task berhasil diimpor`)
     setStep(4)
   }
-  const rollback = (b: ImportBatch) => { setTasks(v => v.filter(t => !b.task_ids.includes(t.id))); setBatches(v => v.filter(x => x.id !== b.id)); notify(`Batch ${b.filename} berhasil di-rollback`) }
+  const rollback = (b: ImportBatch) => {
+    setTasks(v => v.filter(t => !b.task_ids.includes(t.id)))
+    setBatches(v => v.map(batch => batch.id === b.id ? {
+      ...batch,
+      rolled_back_by: currentUser.name,
+      rolled_back_at: new Date().toISOString(),
+    } : batch))
+    setRollbackConfirm(null)
+    notify(`Batch ${b.filename} berhasil di-rollback`)
+  }
   return <>
     <PageHead title="Bulk Import" subtitle="Impor task dari Excel atau CSV dengan validasi dan rollback." />
     <div className="wizard">
@@ -750,8 +760,24 @@ function ImportPage({ tasks, setTasks, projects, setProjects, users, batches, se
       </div>}
       {step === 4 && <div className="wizard-panel success-panel"><CheckCircle2 size={46} /><h3>Impor selesai</h3><p>Task baru telah langsung tersedia di Kanban, Dashboard, dan Report.</p><button className="primary" onClick={() => { setStep(1); setRows([]) }}>Impor Lagi</button></div>}
     </div>
-    <section className="history-card"><div className="card-head"><div><h3>Riwayat Import Batch</h3><p>Rollback akan menghapus semua task dalam batch.</p></div></div><div className="table-card"><table><thead><tr><th>File</th><th>Pengunggah</th><th>Waktu</th><th>Sukses</th><th>Gagal</th><th>Aksi</th></tr></thead><tbody>{batches.map(b => <tr key={b.id}><td><FileSpreadsheet size={16} />{b.filename}</td><td>{b.uploader}</td><td>{new Date(b.created_at).toLocaleString('id-ID')}</td><td>{b.success}</td><td>{b.failed}</td><td><button className="danger-text" onClick={() => rollback(b)}><RotateCcw size={15} />Rollback</button></td></tr>)}</tbody></table></div></section>
+    <section className="history-card"><div className="card-head"><div><h3>Riwayat Import Batch</h3><p>Rollback akan menghapus semua task dalam batch.</p></div></div><div className="table-card"><table><thead><tr><th>File</th><th>Pengunggah</th><th>Waktu</th><th>Sukses</th><th>Gagal</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{batches.map(b => <tr key={b.id}><td><FileSpreadsheet size={16} />{b.filename}</td><td>{b.uploader}</td><td>{new Date(b.created_at).toLocaleString('id-ID')}</td><td>{b.success}</td><td>{b.failed}</td><td>{b.rolled_back_at ? <span className="rollback-status">Rolled back oleh {b.rolled_back_by}</span> : <span className="status-active">Aktif</span>}</td><td>{b.rolled_back_at ? <span className="muted-text">{new Date(b.rolled_back_at).toLocaleString('id-ID')}</span> : <button className="danger-text" onClick={() => setRollbackConfirm(b)}><RotateCcw size={15} />Rollback</button>}</td></tr>)}</tbody></table></div></section>
+    {rollbackConfirm && <RollbackModal batch={rollbackConfirm} tasks={tasks} onClose={() => setRollbackConfirm(null)} onConfirm={() => rollback(rollbackConfirm)} />}
   </>
+}
+
+function RollbackModal({ batch, tasks, onClose, onConfirm }: {
+  batch: ImportBatch
+  tasks: Task[]
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const previewTasks = tasks.filter(t => batch.task_ids.includes(t.id))
+  return <div className="modal-backdrop"><div className="modal rollback-modal">
+    <div className="modal-head"><h3>Konfirmasi Rollback Batch</h3><button type="button" onClick={onClose}><X size={18} /></button></div>
+    <p className="modal-description">Batch <b>{batch.filename}</b> berisi <b>{previewTasks.length} task aktif</b>. Semua task tersebut akan dihapus dari Kanban, Dashboard, dan Report.</p>
+    <div className="rollback-preview">{previewTasks.slice(0, 8).map(task => <div key={task.id}><b>{task.task_key}</b><span>{task.title}</span></div>)}{previewTasks.length > 8 && <small>+{previewTasks.length - 8} task lainnya</small>}</div>
+    <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Batal</button><button className="primary danger-button" type="button" onClick={onConfirm}><RotateCcw size={15} />Rollback Batch</button></div>
+  </div></div>
 }
 
 function validDate(v: string) { if (!v) return false; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return !isNaN(Date.parse(v)); if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) return true; return !isNaN(Number(v)) }
