@@ -1,6 +1,46 @@
-# React + TypeScript + Vite
+# Planora
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Planora adalah prototype project management berbasis React/Vite dengan API Express, autentikasi JWT, RBAC, dan manajemen pengguna.
+
+## Menjalankan aplikasi
+
+```bash
+npm install
+npm run server
+npm run dev
+```
+
+- Frontend: `http://localhost:5173`
+- API: `http://localhost:4000`
+
+## Akun demo
+
+- Admin: `admin@planora.local` / `Admin123!`
+- Manager: `manager@planora.local` / `Manager123!`
+- Member: `member@planora.local` / `Member123!`
+
+## Storage API
+
+Tanpa `DATABASE_URL`, API menggunakan `server/data/users.json` untuk persistensi lokal.
+
+Untuk PostgreSQL:
+
+1. Salin `.env.example` menjadi `.env`.
+2. Isi `DATABASE_URL`.
+3. Jalankan `npm run db:generate`.
+4. Jalankan `npm run db:migrate`.
+5. Jalankan `npm run server`.
+
+API akan otomatis menggunakan Prisma/PostgreSQL ketika `DATABASE_URL` tersedia.
+
+## Manajemen pengguna
+
+- Hanya admin yang dapat membuka menu Manajemen Pengguna.
+- Admin dapat membuat akun, mengubah role, reset password, dan mengaktifkan/nonaktifkan akun.
+- Akun baru dan reset password wajib mengganti password saat login berikutnya.
+- Password minimal 8 karakter dengan huruf besar, huruf kecil, dan angka.
+- Admin tidak dapat menonaktifkan atau menurunkan akun sendiri.
+- Minimal satu admin aktif harus tetap tersedia.
 
 Currently, two official plugins are available:
 
