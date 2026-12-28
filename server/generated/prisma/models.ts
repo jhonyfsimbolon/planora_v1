@@ -9,4 +9,12 @@
  * 🟢 You can import this file directly.
  */
 export type * from './models/User.js'
+export type * from './models/Project.js'
+export type * from './models/Task.js'
+export type * from './models/StatusHistory.js'
+export type * from './models/ImportBatch.js'
+export type * from './models/TaskComment.js'
+export type * from './models/Attachment.js'
+export type * from './models/ChecklistItem.js'
+export type * from './models/ActivityEvent.js'
 export type * from './commonInputTypes.js'

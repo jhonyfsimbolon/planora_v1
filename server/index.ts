@@ -48,6 +48,7 @@ const loginLimiter = rateLimit({
   message: { error: 'Terjadi terlalu banyak percobaan login. Coba lagi nanti.' },
 })
 const jsonStore = resolve('server/data/users.json')
+const workspaceStore = resolve('server/data/workspace.json')
 const seedUsers: AuthUser[] = [
   { id: 'u1', name: 'Nadia Admin', email: 'admin@planora.local', role: 'admin', password_hash: bcrypt.hashSync('Admin123!', 10), is_active: true, must_change_password: false },
   { id: 'u2', name: 'Rafi Manager', email: 'manager@planora.local', role: 'manager', password_hash: bcrypt.hashSync('Manager123!', 10), is_active: true, must_change_password: false },
@@ -93,6 +94,197 @@ const repository = {
             mustChangePassword: seed.must_change_password,
           },
         })
+      }
+
+      interface WorkspaceProject {
+        id: string
+        name: string
+        key_prefix: string
+        description: string
+        color: string
+        created_at: string
+      }
+      interface WorkspaceTask {
+        id: string
+        task_key: string
+        title: string
+        description: string
+        project_id: string
+        owner_id?: string
+        priority: 'Low' | 'Medium' | 'High' | 'Critical'
+        status: 'To Do' | 'In Progress' | 'In Review' | 'Done'
+        due_date: string
+        created_at: string
+        started_at?: string
+        completed_at?: string
+        import_batch_id?: string
+      }
+      interface WorkspaceData {
+        projects: WorkspaceProject[]
+        tasks: WorkspaceTask[]
+      }
+
+      const _workspaceRepository = {
+        async init() {
+          if (prisma) return
+          if (prisma) return
+          try {
+            await readFile(workspaceStore, 'utf8')
+          } catch {
+            await mkdir(dirname(workspaceStore), { recursive: true })
+            await writeFile(workspaceStore, JSON.stringify({ projects: [], tasks: [] }, null, 2))
+          }
+        },
+        async read(): Promise<WorkspaceData> {
+          return JSON.parse(await readFile(workspaceStore, 'utf8')) as WorkspaceData
+        },
+        async write(data: WorkspaceData) {
+          await writeFile(workspaceStore, JSON.stringify(data, null, 2))
+        },
+        async projects(): Promise<WorkspaceProject[]> {
+          if (prisma) {
+            return (await prisma.project.findMany({ orderBy: { createdAt: 'asc' } })).map(project => ({
+              id: project.id,
+              name: project.name,
+              key_prefix: project.keyPrefix,
+              description: project.description,
+              color: project.color,
+              created_at: project.createdAt.toISOString(),
+            }))
+          }
+          return (await this.read()).projects
+        },
+        async createProject(project: WorkspaceProject): Promise<WorkspaceProject> {
+          if (prisma) {
+            const created = await prisma.project.create({
+              data: {
+                id: project.id,
+                name: project.name,
+                keyPrefix: project.key_prefix,
+                description: project.description,
+                color: project.color,
+              },
+            })
+            return { ...project, id: created.id, created_at: created.createdAt.toISOString() }
+          }
+          const data = await this.read()
+          data.projects.push(project)
+          await this.write(data)
+          return project
+        },
+        async updateProject(id: string, patch: Partial<WorkspaceProject>): Promise<WorkspaceProject | undefined> {
+          if (prisma) {
+            const updated = await prisma.project.update({
+              where: { id },
+              data: {
+                ...(patch.name !== undefined ? { name: patch.name } : {}),
+                ...(patch.key_prefix !== undefined ? { keyPrefix: patch.key_prefix } : {}),
+                ...(patch.description !== undefined ? { description: patch.description } : {}),
+                ...(patch.color !== undefined ? { color: patch.color } : {}),
+              },
+            })
+            return {
+              id: updated.id,
+              name: updated.name,
+              key_prefix: updated.keyPrefix,
+              description: updated.description,
+              color: updated.color,
+              created_at: updated.createdAt.toISOString(),
+            }
+          }
+          const data = await this.read()
+          const index = data.projects.findIndex(project => project.id === id)
+          if (index < 0) return undefined
+          data.projects[index] = { ...data.projects[index], ...patch }
+          await this.write(data)
+          return data.projects[index]
+        },
+        async deleteProject(id: string) {
+          if (prisma) {
+            await prisma.project.delete({ where: { id } })
+            return
+          }
+          const data = await this.read()
+          data.projects = data.projects.filter(project => project.id !== id)
+          data.tasks = data.tasks.filter(task => task.project_id !== id)
+          await this.write(data)
+        },
+        async tasks(): Promise<WorkspaceTask[]> {
+          if (prisma) {
+            return (await prisma.task.findMany({ orderBy: { createdAt: 'asc' } })).map(task => ({
+              id: task.id,
+              task_key: task.taskKey,
+              title: task.title,
+              description: task.description,
+              project_id: task.projectId,
+              owner_id: task.ownerId || undefined,
+              priority: task.priority.charAt(0).toUpperCase() + task.priority.slice(1) as WorkspaceTask['priority'],
+              status: ({ to_do: 'To Do', in_progress: 'In Progress', in_review: 'In Review', done: 'Done' } as const)[task.status],
+              due_date: task.dueDate?.toISOString().slice(0, 10) || '',
+              created_at: task.createdAt.toISOString(),
+              started_at: task.startedAt?.toISOString(),
+              completed_at: task.completedAt?.toISOString(),
+              import_batch_id: task.importBatchId || undefined,
+            }))
+          }
+          return (await this.read()).tasks
+        },
+        async createTask(task: WorkspaceTask): Promise<WorkspaceTask> {
+          if (prisma) {
+            const created = await prisma.task.create({
+              data: {
+                id: task.id,
+                taskKey: task.task_key,
+                title: task.title,
+                description: task.description,
+                projectId: task.project_id,
+                ownerId: task.owner_id,
+                priority: task.priority.toLowerCase() as 'low' | 'medium' | 'high' | 'critical',
+                status: ({ 'To Do': 'to_do', 'In Progress': 'in_progress', 'In Review': 'in_review', Done: 'done' } as const)[task.status],
+                dueDate: task.due_date ? new Date(task.due_date) : null,
+                startedAt: task.started_at ? new Date(task.started_at) : null,
+                completedAt: task.completed_at ? new Date(task.completed_at) : null,
+              },
+            })
+            return { ...task, id: created.id }
+          }
+          const data = await this.read()
+          data.tasks.push(task)
+          await this.write(data)
+          return task
+        },
+        async updateTask(id: string, patch: Partial<WorkspaceTask>): Promise<WorkspaceTask | undefined> {
+          if (prisma) {
+            const updated = await prisma.task.update({
+              where: { id },
+              data: {
+                ...(patch.title !== undefined ? { title: patch.title } : {}),
+                ...(patch.description !== undefined ? { description: patch.description } : {}),
+                ...(patch.project_id !== undefined ? { projectId: patch.project_id } : {}),
+                ...(patch.owner_id !== undefined ? { ownerId: patch.owner_id || null } : {}),
+                ...(patch.priority !== undefined ? { priority: patch.priority.toLowerCase() as 'low' | 'medium' | 'high' | 'critical' } : {}),
+                ...(patch.status !== undefined ? { status: ({ 'To Do': 'to_do', 'In Progress': 'in_progress', 'In Review': 'in_review', Done: 'done' } as const)[patch.status] } : {}),
+                ...(patch.due_date !== undefined ? { dueDate: patch.due_date ? new Date(patch.due_date) : null } : {}),
+              },
+            })
+            return (await this.tasks()).find(task => task.id === updated.id)
+          }
+          const data = await this.read()
+          const index = data.tasks.findIndex(task => task.id === id)
+          if (index < 0) return undefined
+          data.tasks[index] = { ...data.tasks[index], ...patch }
+          await this.write(data)
+          return data.tasks[index]
+        },
+        async deleteTask(id: string) {
+          if (prisma) {
+            await prisma.task.delete({ where: { id } })
+            return
+          }
+          const data = await this.read()
+          data.tasks = data.tasks.filter(task => task.id !== id)
+          await this.write(data)
+        },
       }
       return
     }
@@ -161,6 +353,195 @@ const repository = {
     users[index] = { ...users[index], ...patch }
     await writeFile(jsonStore, JSON.stringify(users, null, 2))
     return users[index]
+  },
+}
+
+interface WorkspaceProject {
+  id: string
+  name: string
+  key_prefix: string
+  description: string
+  color: string
+  created_at: string
+}
+interface WorkspaceTask {
+  id: string
+  task_key: string
+  title: string
+  description: string
+  project_id: string
+  owner_id?: string
+  priority: 'Low' | 'Medium' | 'High' | 'Critical'
+  status: 'To Do' | 'In Progress' | 'In Review' | 'Done'
+  due_date: string
+  created_at: string
+  started_at?: string
+  completed_at?: string
+  import_batch_id?: string
+}
+interface WorkspaceData {
+  projects: WorkspaceProject[]
+  tasks: WorkspaceTask[]
+}
+
+const workspaceRepository = {
+  async init() {
+    try {
+      await readFile(workspaceStore, 'utf8')
+    } catch {
+      await mkdir(dirname(workspaceStore), { recursive: true })
+      await writeFile(workspaceStore, JSON.stringify({ projects: [], tasks: [] }, null, 2))
+    }
+  },
+  async read(): Promise<WorkspaceData> {
+    return JSON.parse(await readFile(workspaceStore, 'utf8')) as WorkspaceData
+  },
+  async write(data: WorkspaceData) {
+    await writeFile(workspaceStore, JSON.stringify(data, null, 2))
+  },
+  async projects(): Promise<WorkspaceProject[]> {
+    if (prisma) {
+      return (await prisma.project.findMany({ orderBy: { createdAt: 'asc' } })).map(project => ({
+        id: project.id,
+        name: project.name,
+        key_prefix: project.keyPrefix,
+        description: project.description,
+        color: project.color,
+        created_at: project.createdAt.toISOString(),
+      }))
+    }
+    return (await this.read()).projects
+  },
+  async createProject(project: WorkspaceProject): Promise<WorkspaceProject> {
+    if (prisma) {
+      const created = await prisma.project.create({
+        data: {
+          id: project.id,
+          name: project.name,
+          keyPrefix: project.key_prefix,
+          description: project.description,
+          color: project.color,
+        },
+      })
+      return { ...project, id: created.id, created_at: created.createdAt.toISOString() }
+    }
+    const data = await this.read()
+    data.projects.push(project)
+    await this.write(data)
+    return project
+  },
+  async updateProject(id: string, patch: Partial<WorkspaceProject>): Promise<WorkspaceProject | undefined> {
+    if (prisma) {
+      const updated = await prisma.project.update({
+        where: { id },
+        data: {
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.key_prefix !== undefined ? { keyPrefix: patch.key_prefix } : {}),
+          ...(patch.description !== undefined ? { description: patch.description } : {}),
+          ...(patch.color !== undefined ? { color: patch.color } : {}),
+        },
+      })
+      return {
+        id: updated.id,
+        name: updated.name,
+        key_prefix: updated.keyPrefix,
+        description: updated.description,
+        color: updated.color,
+        created_at: updated.createdAt.toISOString(),
+      }
+    }
+    const data = await this.read()
+    const index = data.projects.findIndex(project => project.id === id)
+    if (index < 0) return undefined
+    data.projects[index] = { ...data.projects[index], ...patch }
+    await this.write(data)
+    return data.projects[index]
+  },
+  async deleteProject(id: string) {
+    if (prisma) {
+      await prisma.project.delete({ where: { id } })
+      return
+    }
+    const data = await this.read()
+    data.projects = data.projects.filter(project => project.id !== id)
+    data.tasks = data.tasks.filter(task => task.project_id !== id)
+    await this.write(data)
+  },
+  async tasks(): Promise<WorkspaceTask[]> {
+    if (prisma) {
+      return (await prisma.task.findMany({ orderBy: { createdAt: 'asc' } })).map(task => ({
+        id: task.id,
+        task_key: task.taskKey,
+        title: task.title,
+        description: task.description,
+        project_id: task.projectId,
+        owner_id: task.ownerId || undefined,
+        priority: (task.priority.charAt(0).toUpperCase() + task.priority.slice(1)) as WorkspaceTask['priority'],
+        status: ({ to_do: 'To Do', in_progress: 'In Progress', in_review: 'In Review', done: 'Done' } as const)[task.status],
+        due_date: task.dueDate?.toISOString().slice(0, 10) || '',
+        created_at: task.createdAt.toISOString(),
+        started_at: task.startedAt?.toISOString(),
+        completed_at: task.completedAt?.toISOString(),
+        import_batch_id: task.importBatchId || undefined,
+      }))
+    }
+    return (await this.read()).tasks
+  },
+  async createTask(task: WorkspaceTask): Promise<WorkspaceTask> {
+    if (prisma) {
+      const created = await prisma.task.create({
+        data: {
+          id: task.id,
+          taskKey: task.task_key,
+          title: task.title,
+          description: task.description,
+          projectId: task.project_id,
+          ownerId: task.owner_id,
+          priority: task.priority.toLowerCase() as 'low' | 'medium' | 'high' | 'critical',
+          status: ({ 'To Do': 'to_do', 'In Progress': 'in_progress', 'In Review': 'in_review', Done: 'done' } as const)[task.status],
+          dueDate: task.due_date ? new Date(task.due_date) : null,
+          startedAt: task.started_at ? new Date(task.started_at) : null,
+          completedAt: task.completed_at ? new Date(task.completed_at) : null,
+        },
+      })
+      return { ...task, id: created.id }
+    }
+    const data = await this.read()
+    data.tasks.push(task)
+    await this.write(data)
+    return task
+  },
+  async updateTask(id: string, patch: Partial<WorkspaceTask>): Promise<WorkspaceTask | undefined> {
+    if (prisma) {
+      const updated = await prisma.task.update({
+        where: { id },
+        data: {
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.description !== undefined ? { description: patch.description } : {}),
+          ...(patch.project_id !== undefined ? { projectId: patch.project_id } : {}),
+          ...(patch.owner_id !== undefined ? { ownerId: patch.owner_id || null } : {}),
+          ...(patch.priority !== undefined ? { priority: patch.priority.toLowerCase() as 'low' | 'medium' | 'high' | 'critical' } : {}),
+          ...(patch.status !== undefined ? { status: ({ 'To Do': 'to_do', 'In Progress': 'in_progress', 'In Review': 'in_review', Done: 'done' } as const)[patch.status] } : {}),
+          ...(patch.due_date !== undefined ? { dueDate: patch.due_date ? new Date(patch.due_date) : null } : {}),
+        },
+      })
+      return (await this.tasks()).find(task => task.id === updated.id)
+    }
+    const data = await this.read()
+    const index = data.tasks.findIndex(task => task.id === id)
+    if (index < 0) return undefined
+    data.tasks[index] = { ...data.tasks[index], ...patch }
+    await this.write(data)
+    return data.tasks[index]
+  },
+  async deleteTask(id: string) {
+    if (prisma) {
+      await prisma.task.delete({ where: { id } })
+      return
+    }
+    const data = await this.read()
+    data.tasks = data.tasks.filter(task => task.id !== id)
+    await this.write(data)
   },
 }
 
@@ -271,9 +652,98 @@ app.patch('/api/users/:id', authenticate, requireRole('admin'), async (req: Auth
   res.json({ user: publicUser(updated!) })
 })
 
+app.get('/api/projects', authenticate, async (_req, res) => {
+  res.json({ projects: await workspaceRepository.projects() })
+})
+
+app.post('/api/projects', authenticate, requireRole('admin', 'manager'), async (req, res) => {
+  const name = String(req.body.name || '').trim()
+  const key_prefix = String(req.body.key_prefix || '').trim().toUpperCase()
+  if (!name || !key_prefix || key_prefix.length > 5) return res.status(400).json({ error: 'Nama dan key prefix proyek wajib diisi.' })
+  const project = await workspaceRepository.createProject({
+    id: `p${Date.now()}`,
+    name,
+    key_prefix,
+    description: String(req.body.description || '').trim(),
+    color: String(req.body.color || '#6c5ce7'),
+    created_at: new Date().toISOString(),
+  })
+  res.status(201).json({ project })
+})
+
+app.patch('/api/projects/:id', authenticate, requireRole('admin', 'manager'), async (req, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id
+  const project = await workspaceRepository.updateProject(id, {
+    ...(req.body.name !== undefined ? { name: String(req.body.name).trim() } : {}),
+    ...(req.body.key_prefix !== undefined ? { key_prefix: String(req.body.key_prefix).trim().toUpperCase() } : {}),
+    ...(req.body.description !== undefined ? { description: String(req.body.description) } : {}),
+    ...(req.body.color !== undefined ? { color: String(req.body.color) } : {}),
+  })
+  if (!project) return res.status(404).json({ error: 'Proyek tidak ditemukan.' })
+  res.json({ project })
+})
+
+app.delete('/api/projects/:id', authenticate, requireRole('admin', 'manager'), async (req, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id
+  const project = (await workspaceRepository.projects()).find(item => item.id === id)
+  if (!project) return res.status(404).json({ error: 'Proyek tidak ditemukan.' })
+  await workspaceRepository.deleteProject(id)
+  res.status(204).send()
+})
+
+app.get('/api/tasks', authenticate, async (_req, res) => {
+  res.json({ tasks: await workspaceRepository.tasks() })
+})
+
+app.post('/api/tasks', authenticate, requireRole('admin', 'manager'), async (req, res) => {
+  const title = String(req.body.title || '').trim()
+  const project_id = String(req.body.project_id || '')
+  if (!title || !project_id) return res.status(400).json({ error: 'Judul dan project task wajib diisi.' })
+  const task = await workspaceRepository.createTask({
+    id: `t${Date.now()}`,
+    task_key: String(req.body.task_key || `TASK-${Date.now()}`),
+    title,
+    description: String(req.body.description || ''),
+    project_id,
+    owner_id: req.body.owner_id ? String(req.body.owner_id) : undefined,
+    priority: ['Low', 'Medium', 'High', 'Critical'].includes(req.body.priority) ? req.body.priority : 'Medium',
+    status: ['To Do', 'In Progress', 'In Review', 'Done'].includes(req.body.status) ? req.body.status : 'To Do',
+    due_date: req.body.due_date ? String(req.body.due_date) : '',
+    created_at: new Date().toISOString(),
+  })
+  res.status(201).json({ task })
+})
+
+app.patch('/api/tasks/:id', authenticate, async (req: AuthRequest, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id
+  const task = (await workspaceRepository.tasks()).find(item => item.id === id)
+  if (!task) return res.status(404).json({ error: 'Task tidak ditemukan.' })
+  if (req.user!.role === 'member' && req.body.status === undefined) {
+    return res.status(403).json({ error: 'Member hanya dapat mengubah status task.' })
+  }
+  const updated = await workspaceRepository.updateTask(id, {
+    ...(req.body.title !== undefined ? { title: String(req.body.title) } : {}),
+    ...(req.body.description !== undefined ? { description: String(req.body.description) } : {}),
+    ...(req.body.project_id !== undefined ? { project_id: String(req.body.project_id) } : {}),
+    ...(req.body.owner_id !== undefined ? { owner_id: req.body.owner_id ? String(req.body.owner_id) : undefined } : {}),
+    ...(req.body.priority !== undefined ? { priority: req.body.priority } : {}),
+    ...(req.body.status !== undefined ? { status: req.body.status } : {}),
+    ...(req.body.due_date !== undefined ? { due_date: String(req.body.due_date) } : {}),
+  })
+  res.json({ task: updated })
+})
+
+app.delete('/api/tasks/:id', authenticate, requireRole('admin', 'manager'), async (req, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id
+  const task = (await workspaceRepository.tasks()).find(item => item.id === id)
+  if (!task) return res.status(404).json({ error: 'Task tidak ditemukan.' })
+  await workspaceRepository.deleteTask(id)
+  res.status(204).send()
+})
+
 app.use((_req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }))
 
-repository.init().then(() => {
+Promise.all([repository.init(), workspaceRepository.init()]).then(() => {
   const port = Number(process.env.PORT || 4000)
   app.listen(port, () => console.log(`Planora API running on http://localhost:${port} (${prisma ? 'postgresql' : 'json'})`))
 }).catch(error => {
