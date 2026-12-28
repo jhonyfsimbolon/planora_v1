@@ -781,7 +781,7 @@ function ImportPage({ tasks, setTasks, projects, setProjects, users, batches, se
     seenTaskKeys.add(key)
   })
   const invalidIndexes = new Set(normalizedRows
-    .map((row, index) => !row.title || !row.project || !validDate(row.due) || duplicateIndexes.has(index) ? index : -1)
+    .map((row, index) => !row.title || !row.project || (row.due && !validDate(row.due)) || duplicateIndexes.has(index) ? index : -1)
     .filter(index => index >= 0))
   const invalid = normalizedRows.filter((_row, index) => invalidIndexes.has(index))
   const newProjectNames = [...new Set(normalizedRows
@@ -810,12 +810,12 @@ function ImportPage({ tasks, setTasks, projects, setProjects, users, batches, se
       if (!project) return
       const owner = users.find(u => u.name.toLowerCase() === r.owner.toLowerCase() || u.email.toLowerCase() === r.owner.toLowerCase())
       const priority = normalizePriority(r.priority)
-      const status = statusList.find(s => s.toLowerCase() === r.status.toLowerCase()) || 'To Do'
+      const status = normalizeStatus(r.status)
       const id = `t${Date.now()}-${i}`
       const createdAt = new Date().toISOString()
       const targetIndex = statusList.indexOf(status)
       const statusHistory = statusList.slice(0, targetIndex + 1).map(s => ({ status: s, at: createdAt }))
-      added.push({ id, task_key: `${project.key_prefix}-${101 + tasks.length + i}`, title: r.title, description: r.description, project_id: project.id, owner_id: owner?.id, priority, status, due_date: normalizeDate(r.due), created_at: createdAt, started_at: targetIndex >= 1 ? createdAt : undefined, completed_at: status === 'Done' ? createdAt : undefined, status_history: statusHistory, import_batch_id: batchId })
+      added.push({ id, task_key: `${project.key_prefix}-${101 + tasks.length + i}`, title: r.title, description: r.description, project_id: project.id, owner_id: owner?.id, priority, status, due_date: r.due ? normalizeDate(r.due) : '', created_at: createdAt, started_at: targetIndex >= 1 ? createdAt : undefined, completed_at: status === 'Done' ? createdAt : undefined, status_history: statusHistory, import_batch_id: batchId })
     })
     setProjects(nextProjects); setTasks(v => [...v, ...added])
     setBatches(v => [{ id: batchId, filename, uploader: currentUser.name, created_at: new Date().toISOString(), success: added.length, failed: rows.length - added.length, task_ids: added.map(t => t.id) }, ...v])
@@ -836,13 +836,13 @@ function ImportPage({ tasks, setTasks, projects, setProjects, users, batches, se
     <PageHead title="Bulk Import" subtitle="Impor task dari Excel atau CSV dengan validasi dan rollback." />
     <div className="wizard">
       <div className="steps">{['Upload & Template', 'Mapping Kolom', 'Preview', 'Eksekusi'].map((s, i) => <div key={s} className={step >= i + 1 ? 'step active' : 'step'}><span>{i + 1}</span><b>{s}</b></div>)}</div>
-      {step === 1 && <div className="wizard-panel"><div className="upload-zone" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) parseFile(f) }}><Upload size={34} /><h3>Unggah file Excel atau CSV</h3><p>Format .xlsx, .xls, .csv · Maks. 10 MB</p><label className="primary">Pilih File<input type="file" accept=".xlsx,.xls,.csv" onChange={e => e.target.files?.[0] && parseFile(e.target.files[0])} /></label></div><button className="secondary" onClick={() => downloadTemplate()}><Download size={16} />Download Template Excel/CSV</button></div>}
+      {step === 1 && <div className="wizard-panel"><div className="upload-zone" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) parseFile(f) }}><Upload size={34} /><h3>Unggah file Excel atau CSV</h3><p>Format .xlsx, .xls, .csv · Maks. 10 MB</p><label className="primary">Pilih File<input type="file" accept=".xlsx,.xls,.csv" onChange={e => e.target.files?.[0] && parseFile(e.target.files[0])} /></label></div><div className="template-actions"><button className="secondary" onClick={() => downloadTemplate('xlsx')}><Download size={16} />Download Template Excel</button><button className="secondary" onClick={() => downloadTemplate('csv')}><Download size={16} />Download Template CSV</button></div><div className="format-help"><b>Format:</b> Task name dan Project wajib. Due date opsional. Priority kosong → Medium. Status kosong → To Do.</div></div>}
       {step === 2 && <div className="wizard-panel"><h3>Pemetaan Kolom</h3><p>Sesuaikan setiap field sistem dengan kolom pada file.</p><div className="mapping-grid">{['title','description','project_id','owner_id','priority','due_date','status'].map(f => <label key={f}>{fieldLabel(f)}<select value={mapping[f] || ''} onChange={e => setMapping(v => ({ ...v, [f]: e.target.value }))}><option value="">— Tidak dipetakan —</option>{headers.map(h => <option key={h}>{h}</option>)}</select></label>)}</div><label className="checkbox"><input type="checkbox" checked={autoCreate} onChange={e => setAutoCreate(e.target.checked)} />Auto-create Project jika belum ada</label><div className="wizard-actions"><button className="secondary" onClick={() => setStep(1)}>Kembali</button><button className="primary" onClick={() => setStep(3)}>Lanjut ke Preview</button></div></div>}
       {step === 3 && <div className="wizard-panel">
         <div className="validation-summary"><span><b>{rows.length - invalid.length}</b> siap impor</span><span className="danger"><b>{invalid.length}</b> perlu perbaikan</span><span><b>{autoCreate ? newProjectNames.length : 0}</b> project baru</span></div>
         {invalid.length > 0 && <button className="secondary failed-download" onClick={downloadFailedRows}><Download size={15} />Download Baris Gagal</button>}
         <div className="table-card import-preview"><table><thead><tr><th>Task</th><th>Description</th><th>Project</th><th>Owner</th><th>Priority</th><th>Due date</th><th>Status</th></tr></thead><tbody>{normalizedRows.slice(0, 10).map((r, i) => {
-          const issue = duplicateIndexes.has(i) ? 'Duplikat' : !r.title || !r.project ? 'Wajib' : !validDate(r.due) ? 'Tanggal' : ''
+          const issue = duplicateIndexes.has(i) ? 'Duplikat' : !r.title || !r.project ? 'Wajib' : r.due && !validDate(r.due) ? 'Tanggal' : ''
           return <tr key={i} className={issue === 'Wajib' ? 'row-error' : issue ? 'row-warning' : ''}>
             <td><input value={r.title} onChange={e => updatePreviewRow(i, 'title', e.target.value)} />{issue && <small className="issue-label">{issue}</small>}</td>
             <td><input value={r.description} onChange={e => updatePreviewRow(i, 'description', e.target.value)} /></td>
@@ -878,15 +878,53 @@ function RollbackModal({ batch, tasks, onClose, onConfirm }: {
   </div></div>
 }
 
-function validDate(v: string) { if (!v) return false; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return !isNaN(Date.parse(v)); if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) return true; return !isNaN(Number(v)) }
+function validDate(v: string) {
+  if (!v) return true
+  let year: number, month: number, day: number
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    const [y, m, d] = v.split('-').map(Number)
+    year = y; month = m; day = d
+  } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) {
+    const [d, m, y] = v.split('/').map(Number)
+    year = y; month = m; day = d
+  } else if (/^\d+$/.test(v)) {
+    const date = new Date((Number(v) - 25569) * 86400 * 1000)
+    return !isNaN(date.getTime())
+  } else return false
+  const date = new Date(year, month - 1, day)
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+}
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[character] || character)
 }
 function normalizeDate(v: string) { if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) { const [d,m,y] = v.split('/'); return `${y}-${m}-${d}` } if (/^\d{4}-/.test(v)) return v; const d = new Date((Number(v) - 25569) * 86400 * 1000); return d.toISOString().slice(0,10) }
-function normalizePriority(v: string): Priority { const x = v.toLowerCase(); if (/urgent|critical|p0|p1/.test(x)) return 'Critical'; if (/high|p2/.test(x)) return 'High'; if (/low|p4/.test(x)) return 'Low'; return 'Medium' }
+function normalizePriority(v: string): Priority {
+  const x = v.trim().toLowerCase()
+  if (/urgent|critical|p0|p1/.test(x)) return 'Critical'
+  if (/high|p2/.test(x)) return 'High'
+  if (/low|p4/.test(x)) return 'Low'
+  return 'Medium'
+}
+function normalizeStatus(v: string): Status {
+  const normalized = v.trim().toLowerCase().replace(/[\s_-]+/g, '')
+  if (normalized === 'inprogress') return 'In Progress'
+  if (normalized === 'inreview') return 'In Review'
+  if (normalized === 'done' || normalized === 'complete' || normalized === 'completed') return 'Done'
+  return 'To Do'
+}
 function fieldLabel(f: string) { return ({ title:'Task name', description:'Description', project_id:'Project', owner_id:'Owner', priority:'Priority', due_date:'Due date', status:'Status' } as Record<string,string>)[f] }
-function downloadTemplate() {
-  const ws = XLSX.utils.json_to_sheet([{ 'Task name':'Contoh task', Description:'Deskripsi singkat task', Project:'Website Redesign', Owner:'Dina Member', Priority:'P1', 'Due date':'31/12/2026', Status:'To Do' }])
+function downloadTemplate(type: 'xlsx' | 'csv') {
+  const template = [{ 'Task name':'Contoh task', Description:'Deskripsi singkat task', Project:'Website Redesign', Owner:'Dina Member', Priority:'P1', 'Due date':'31/12/2026', Status:'To Do' }]
+  if (type === 'csv') {
+    const blob = new Blob([Papa.unparse(template)], { type: 'text/csv;charset=utf-8' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = 'planora-template.csv'
+    link.click()
+    URL.revokeObjectURL(link.href)
+    return
+  }
+  const ws = XLSX.utils.json_to_sheet(template)
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Template'); XLSX.writeFile(wb, 'planora-template.xlsx')
 }
 
