@@ -17,6 +17,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities'
 import * as XLSX from '@e965/xlsx'
 import Papa from 'papaparse'
+import { normalizeDate, normalizePriority, normalizeStatus, validDate } from './import-utils'
 import './App.css'
 
 type Role = 'admin' | 'manager' | 'member'
@@ -928,39 +929,8 @@ function RollbackModal({ batch, tasks, onClose, onConfirm }: {
   </div></div>
 }
 
-function validDate(v: string) {
-  if (!v) return true
-  let year: number, month: number, day: number
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
-    const [y, m, d] = v.split('-').map(Number)
-    year = y; month = m; day = d
-  } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) {
-    const [d, m, y] = v.split('/').map(Number)
-    year = y; month = m; day = d
-  } else if (/^\d+$/.test(v)) {
-    const date = new Date((Number(v) - 25569) * 86400 * 1000)
-    return !isNaN(date.getTime())
-  } else return false
-  const date = new Date(year, month - 1, day)
-  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
-}
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[character] || character)
-}
-function normalizeDate(v: string) { if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) { const [d,m,y] = v.split('/'); return `${y}-${m}-${d}` } if (/^\d{4}-/.test(v)) return v; const d = new Date((Number(v) - 25569) * 86400 * 1000); return d.toISOString().slice(0,10) }
-function normalizePriority(v: string): Priority {
-  const x = v.trim().toLowerCase()
-  if (/urgent|critical|p0|p1/.test(x)) return 'Critical'
-  if (/high|p2/.test(x)) return 'High'
-  if (/low|p4/.test(x)) return 'Low'
-  return 'Medium'
-}
-function normalizeStatus(v: string): Status {
-  const normalized = v.trim().toLowerCase().replace(/[\s_-]+/g, '')
-  if (normalized === 'inprogress') return 'In Progress'
-  if (normalized === 'inreview') return 'In Review'
-  if (normalized === 'done' || normalized === 'complete' || normalized === 'completed') return 'Done'
-  return 'To Do'
 }
 function fieldLabel(f: string) { return ({ title:'Task name', description:'Description', project_id:'Project', owner_id:'Owner', priority:'Priority', due_date:'Due date', status:'Status' } as Record<string,string>)[f] }
 function downloadTemplate(type: 'xlsx' | 'csv') {
