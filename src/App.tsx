@@ -161,6 +161,7 @@ class ApiError extends Error {
 async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
   const token = localStorage.getItem('planora-token')
+  if (!token) throw new ApiError('Sesi login belum tersedia. Silakan login ulang.', 401)
   const response = await fetch(`${apiUrl}${path}`, {
     ...init,
     headers: {
@@ -170,7 +171,14 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   })
   const data = await response.json().catch(() => ({ error: 'Respons API tidak valid.' }))
-  if (!response.ok) throw new ApiError(data.error || 'Permintaan API gagal.', response.status)
+  if (!response.ok) {
+    if (response.status === 401) {
+      localStorage.removeItem('planora-token')
+      window.dispatchEvent(new Event('planora-session-expired'))
+      throw new ApiError('Sesi login berakhir. Silakan login ulang.', 401)
+    }
+    throw new ApiError(data.error || 'Permintaan API gagal.', response.status)
+  }
   return data as T
 }
 
@@ -252,12 +260,19 @@ function App() {
     localStorage.setItem('planora-theme', theme)
   }, [theme])
   useEffect(() => { localStorage.setItem('planora-current', JSON.stringify(currentUser)) }, [currentUser])
-
   const notify = useCallback((text: string, kind: 'success' | 'error' = 'success') => {
     const id = Date.now()
     setToasts(v => [...v, { id, text, kind }])
     setTimeout(() => setToasts(v => v.filter(t => t.id !== id)), 3200)
   }, [])
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setCurrentUser(null)
+      notify('Sesi login berakhir. Silakan login ulang.', 'error')
+    }
+    window.addEventListener('planora-session-expired', handleSessionExpired)
+    return () => window.removeEventListener('planora-session-expired', handleSessionExpired)
+  }, [notify])
 
   const logout = () => {
     setCurrentUser(null)
