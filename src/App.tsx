@@ -4,7 +4,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import {
-  AlertCircle, BarChart3, CalendarDays, CheckCircle2, ClipboardList, Copy,
+  AlertCircle, BarChart3, Bell, CalendarDays, CheckCircle2, ClipboardList, Copy,
   Download, FileSpreadsheet, FolderKanban, LayoutDashboard, List, LogOut, Menu,
   MoreHorizontal, Plus, Printer, RotateCcw, Search, Settings, ShieldCheck,
   Sparkles, Upload, Users, X,
@@ -57,6 +57,8 @@ const statusList: Status[] = ['To Do', 'In Progress', 'In Review', 'Done']
 const priorityList: Priority[] = ['Low', 'Medium', 'High', 'Critical']
 const colorMap: Record<Status, string> = { 'To Do': '#64748b', 'In Progress': '#5b5bd6', 'In Review': '#f59e0b', Done: '#10b981' }
 const priorityColor: Record<Priority, string> = { Low: '#64748b', Medium: '#3b82f6', High: '#f59e0b', Critical: '#ef4444' }
+const todayAtLoad = new Date()
+todayAtLoad.setHours(0, 0, 0, 0)
 
 function changeTaskStatus(task: Task, status: Status, at = new Date().toISOString()) {
   if (task.status === status) return task
@@ -97,6 +99,8 @@ function App() {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [drawerTask, setDrawerTask] = useState<Task | null>(null)
   const [passwordModal, setPasswordModal] = useState(false)
+  const [notificationOpen, setNotificationOpen] = useState(false)
+  const [dismissedNotifications, setDismissedNotifications] = useState<string[]>([])
   const activePage = currentUser && canAccessPage(currentUser.role, page) ? page : 'dashboard'
   const activeTasks = useMemo(() => tasks.filter(t => projects.some(p => p.id === t.project_id)), [tasks, projects])
   const activeBatches = useMemo(() => batches.map(batch => {
@@ -105,6 +109,24 @@ function App() {
       ? batch
       : { ...batch, task_ids, success: task_ids.length }
   }), [batches, activeTasks])
+  const reminderItems = useMemo(() => {
+    if (!currentUser) return []
+    const today = todayAtLoad
+    return activeTasks
+      .filter(task => task.status !== 'Done' && (currentUser.role !== 'member' || task.owner_id === currentUser.id))
+      .map(task => {
+        const due = new Date(`${task.due_date}T00:00:00`)
+        const days = Math.ceil((due.getTime() - today.getTime()) / 86400000)
+        if (days > 3) return null
+        return {
+          id: task.id,
+          task,
+          kind: days < 0 ? 'overdue' : 'soon',
+          text: days < 0 ? `${Math.abs(days)} hari lewat jatuh tempo` : days === 0 ? 'Jatuh tempo hari ini' : `Jatuh tempo ${days} hari lagi`,
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => !!item && !dismissedNotifications.includes(item.id))
+  }, [activeTasks, currentUser, dismissedNotifications])
 
   useEffect(() => { localStorage.setItem('planora-users', JSON.stringify(users)) }, [users])
   useEffect(() => { localStorage.setItem('planora-projects', JSON.stringify(projects)) }, [projects])
@@ -182,7 +204,11 @@ function App() {
         <header className="topbar">
           <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button>
           <div className="topbar-search"><Search size={17} /><input placeholder="Cari task, proyek, atau orang..." /></div>
-          <div className="topbar-actions"><button className="icon-button"><Settings size={19} /></button><div className="avatar small">{currentUser.name.slice(0, 1)}</div></div>
+          <div className="topbar-actions">
+            <button className="icon-button notification-button" onClick={() => setNotificationOpen(v => !v)}><Bell size={19} />{reminderItems.length > 0 && <span>{reminderItems.length}</span>}</button>
+            <button className="icon-button"><Settings size={19} /></button><div className="avatar small">{currentUser.name.slice(0, 1)}</div>
+            {notificationOpen && <div className="notification-panel"><div className="notification-head"><b>Reminder Task</b><span>{reminderItems.length} aktif</span></div>{reminderItems.length ? reminderItems.map(item => <div className={`notification-item ${item.kind}`} key={item.id}><div><b>{item.task.task_key}</b><span>{item.task.title}</span><small>{item.text}</small></div><button onClick={() => setDismissedNotifications(v => [...v, item.id])}><X size={14} /></button></div>) : <div className="notification-empty"><CheckCircle2 size={28} /><p>Tidak ada reminder aktif.</p></div>}</div>}
+          </div>
         </header>
         <div className="content">
           {activePage === 'dashboard' && <Dashboard tasks={activeTasks} projects={projects} users={users} />}
