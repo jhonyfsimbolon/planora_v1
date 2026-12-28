@@ -146,6 +146,12 @@ tbody tr:hover { background:#fafbff }
 .checklist-item button { border:0;background:none;color:#94a3b8 }
 .checklist-form { display:flex;gap:8px;margin-top:12px }
 .checklist-form input { flex:1;margin:0 }
+.activity-item { display:flex;gap:10px;margin-bottom:13px }
+.activity-dot { width:8px;height:8px;border-radius:50%;background:#6c5ce7;margin-top:5px;flex:none }
+.activity-item p { margin:0;font-size:11px;line-height:1.45 }
+.activity-item p b { color:#334155 }
+.activity-item p small { display:block;color:#94a3b8;margin-top:2px }
+.empty-log { color:#94a3b8;font-size:11px }
 .drawer-footer { padding:16px 24px;border-top:1px solid var(--border);margin:0 }
 .login-page { min-height:100vh;display:grid;grid-template-columns:1.1fr .9fr;background:#fff }
 .login-art { background:#171629;position:relative;overflow:hidden;padding:45px }

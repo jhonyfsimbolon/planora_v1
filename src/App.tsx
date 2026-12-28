@@ -30,7 +30,8 @@ interface StatusEvent { status: Status; at: string }
 interface TaskComment { id: string; author_id: string; author_name: string; text: string; created_at: string }
 interface TaskAttachment { id: string; name: string; type: string; size: number; data_url: string; uploaded_by: string; created_at: string }
 interface ChecklistItem { id: string; text: string; done: boolean }
-interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; status_history?: StatusEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; checklist?: ChecklistItem[]; import_batch_id?: string }
+interface ActivityEvent { id: string; field: string; from: string; to: string; actor: string; at: string }
+interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; status_history?: StatusEvent[]; activity_log?: ActivityEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; checklist?: ChecklistItem[]; import_batch_id?: string }
 interface ImportBatch { id: string; filename: string; uploader: string; created_at: string; success: number; failed: number; task_ids: string[] }
 interface Toast { id: number; text: string; kind: 'success' | 'error' }
 
@@ -60,7 +61,7 @@ const priorityColor: Record<Priority, string> = { Low: '#64748b', Medium: '#3b82
 const todayAtLoad = new Date()
 todayAtLoad.setHours(0, 0, 0, 0)
 
-function changeTaskStatus(task: Task, status: Status, at = new Date().toISOString()) {
+function changeTaskStatus(task: Task, status: Status, at = new Date().toISOString(), actor = 'System') {
   if (task.status === status) return task
   const history = task.status_history || [{ status: 'To Do', at: task.created_at }]
   const targetIndex = statusList.indexOf(status)
@@ -69,13 +70,44 @@ function changeTaskStatus(task: Task, status: Status, at = new Date().toISOStrin
   const nextHistory = existing
     ? truncated.map(event => event.status === status ? { status, at } : event)
     : [...truncated, { status, at }]
+  const activity: ActivityEvent = {
+    id: `a${Date.now()}`,
+    field: 'status',
+    from: task.status,
+    to: status,
+    actor,
+    at,
+  }
   return {
     ...task,
     status,
     status_history: nextHistory,
     started_at: targetIndex >= 1 ? (task.started_at || at) : undefined,
     completed_at: status === 'Done' ? at : undefined,
+    activity_log: [...(task.activity_log || []), activity],
   }
+}
+
+function buildTaskActivityLog(task: Task, draft: Task, actor: string, projects: Project[], users: User[]) {
+  const projectName = (id: string) => projects.find(p => p.id === id)?.name || '—'
+  const ownerName = (id?: string) => users.find(u => u.id === id)?.name || 'Unassigned'
+  const fields: Array<{ field: string; from: string; to: string }> = [
+    { field: 'Judul', from: task.title, to: draft.title },
+    { field: 'Description', from: task.description, to: draft.description },
+    { field: 'Project', from: projectName(task.project_id), to: projectName(draft.project_id) },
+    { field: 'Owner', from: ownerName(task.owner_id), to: ownerName(draft.owner_id) },
+    { field: 'Priority', from: task.priority, to: draft.priority },
+    { field: 'Due date', from: task.due_date, to: draft.due_date },
+  ]
+  const at = new Date().toISOString()
+  return fields.filter(item => item.from !== item.to).map(item => ({
+    id: `a${Date.now()}-${item.field}`,
+    field: item.field,
+    from: item.from,
+    to: item.to,
+    actor,
+    at,
+  }))
 }
 
 function readStore<T>(key: string, fallback: T): T {
@@ -308,7 +340,7 @@ function ProjectsPage({ tasks, setTasks, projects, setProjects, setBatches, user
   const onDragEnd = (e: DragEndEvent) => {
     const status = e.over?.id as Status
     if (!status || !statusList.includes(status)) return
-    setTasks(v => v.map(t => t.id === e.active.id ? changeTaskStatus(t, status) : t))
+    setTasks(v => v.map(t => t.id === e.active.id ? changeTaskStatus(t, status, new Date().toISOString(), currentUser.name) : t))
     notify('Status task diperbarui')
   }
   const saveProject = (name: string, prefix: string, description: string) => {
@@ -504,9 +536,13 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
   const [checklistText, setChecklistText] = useState('')
   const canEditDetails = currentUser.role !== 'member'
   const save = () => {
-    const updated = task.status === draft.status
+    const changed = task.status === draft.status
       ? draft
-      : changeTaskStatus({ ...task, ...draft, status: task.status }, draft.status)
+      : changeTaskStatus({ ...task, ...draft, status: task.status }, draft.status, new Date().toISOString(), currentUser.name)
+    const updated = {
+      ...changed,
+      activity_log: [...(changed.activity_log || []), ...buildTaskActivityLog(task, draft, currentUser.name, projects, users)],
+    }
     setTasks(v => v.map(t => t.id === updated.id ? updated : t))
     notify('Perubahan task disimpan')
     onClose()
@@ -578,6 +614,7 @@ function TaskDrawer({ task, setTasks, projects, users, currentUser, onClose, not
     <div className="task-section"><h4>Checklist / Subtask</h4>{(draft.checklist || []).length > 0 && <div className="checklist-progress"><span><b>{(draft.checklist || []).filter(i => i.done).length}/{(draft.checklist || []).length}</b> selesai</span><div><i style={{ width: `${(draft.checklist || []).length ? (draft.checklist || []).filter(i => i.done).length / (draft.checklist || []).length * 100 : 0}%` }} /></div></div>}{(draft.checklist || []).map(item => <div className="checklist-item" key={item.id}><input type="checkbox" checked={item.done} onChange={() => toggleChecklistItem(item.id)} /><span className={item.done ? 'done' : ''}>{item.text}</span><button type="button" onClick={() => removeChecklistItem(item.id)}><X size={14} /></button></div>)}<div className="checklist-form"><input value={checklistText} onChange={e => setChecklistText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addChecklistItem() } }} placeholder="Tambahkan checklist..." /><button className="secondary" type="button" onClick={addChecklistItem}><Plus size={15} />Tambah</button></div></div>
     <div className="task-section"><h4>Komentar</h4>{(draft.comments || []).map(item => <div className="comment-item" key={item.id}><div className="avatar tiny">{item.author_name.slice(0, 1)}</div><div><b>{item.author_name}</b><small>{new Date(item.created_at).toLocaleString('id-ID')}</small><p>{item.text}</p></div></div>)}<div className="comment-form"><textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Tulis komentar..." /><button className="primary" type="button" onClick={addComment}>Tambah Komentar</button></div></div>
     <div className="task-section"><h4>Attachment</h4><label className="attachment-upload"><Upload size={16} />Pilih file (maks. 2 MB)<input type="file" onChange={e => addAttachment(e.target.files?.[0])} /></label>{(draft.attachments || []).map(item => <button className="attachment-item" key={item.id} type="button" onClick={() => downloadAttachment(item)}><FileSpreadsheet size={17} /><span><b>{item.name}</b><small>{Math.ceil(item.size / 1024)} KB · {item.uploaded_by}</small></span><Download size={15} /></button>)}</div>
+    <div className="task-section activity-log"><h4>Activity Log</h4>{(draft.activity_log || []).length ? [...(draft.activity_log || [])].reverse().map(item => <div className="activity-item" key={item.id}><span className="activity-dot" /><p><b>{item.actor}</b> mengubah <b>{item.field}</b><small>{item.from || 'Kosong'} → {item.to || 'Kosong'}</small><small>{new Date(item.at).toLocaleString('id-ID')}</small></p></div>) : <p className="empty-log">Belum ada perubahan.</p>}</div>
   </div><div className="drawer-footer"><button className="secondary" onClick={onClose}>Batal</button><button className="primary" onClick={save}>Simpan Perubahan</button></div></aside></div>
 }
 
