@@ -33,6 +33,20 @@ interface ChecklistItem { id: string; text: string; done: boolean }
 interface ActivityEvent { id: string; field: string; from: string; to: string; actor: string; at: string }
 interface Task { id: string; task_key: string; title: string; description: string; project_id: string; owner_id?: string; priority: Priority; status: Status; due_date: string; created_at: string; started_at?: string; completed_at?: string; estimate_hours?: number; labels?: string[]; watchers?: string[]; dependencies?: string[]; status_history?: StatusEvent[]; activity_log?: ActivityEvent[]; comments?: TaskComment[]; attachments?: TaskAttachment[]; checklist?: ChecklistItem[]; import_batch_id?: string }
 interface ImportBatch { id: string; filename: string; uploader: string; created_at: string; success: number; failed: number; task_ids: string[]; rolled_back_by?: string; rolled_back_at?: string }
+interface SavedView {
+  id: string
+  name: string
+  page: 'projects' | 'reports'
+  projectId?: string
+  query?: string
+  boardView?: 'board' | 'list' | 'manage'
+  owner?: string
+  priority?: string
+  status?: string
+  fromDate?: string
+  toDate?: string
+  batch?: string
+}
 interface Toast { id: number; text: string; kind: 'success' | 'error' }
 
 const seedUsers: User[] = [
@@ -125,6 +139,7 @@ function App() {
   const [projects, setProjects] = useState(() => readStore('planora-projects', seedProjects))
   const [tasks, setTasks] = useState(() => readStore('planora-tasks', seedTasks))
   const [batches, setBatches] = useState<ImportBatch[]>(() => readStore('planora-batches', []))
+  const [savedViews, setSavedViews] = useState<SavedView[]>(() => readStore('planora-saved-views', []))
   const [currentUser, setCurrentUser] = useState<User | null>(() => readStore<User | null>('planora-current', null))
   const [page, setPage] = useState<Page>('dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -181,6 +196,7 @@ function App() {
   useEffect(() => { localStorage.setItem('planora-projects', JSON.stringify(projects)) }, [projects])
   useEffect(() => { localStorage.setItem('planora-tasks', JSON.stringify(activeTasks)) }, [activeTasks])
   useEffect(() => { localStorage.setItem('planora-batches', JSON.stringify(activeBatches)) }, [activeBatches])
+  useEffect(() => { localStorage.setItem('planora-saved-views', JSON.stringify(savedViews)) }, [savedViews])
   useEffect(() => { localStorage.setItem('planora-current', JSON.stringify(currentUser)) }, [currentUser])
 
   const notify = (text: string, kind: 'success' | 'error' = 'success') => {
@@ -274,9 +290,9 @@ function App() {
         </header>
         <div className="content">
           {activePage === 'dashboard' && <Dashboard tasks={activeTasks} projects={projects} users={users} />}
-          {activePage === 'projects' && <ProjectsPage key={targetProjectId} initialProjectId={targetProjectId} tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} setBatches={setBatches} users={users} onTaskClick={setDrawerTask} notify={notify} currentUser={currentUser} />}
+          {activePage === 'projects' && <ProjectsPage key={targetProjectId} initialProjectId={targetProjectId} tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} setBatches={setBatches} users={users} savedViews={savedViews} setSavedViews={setSavedViews} onTaskClick={setDrawerTask} notify={notify} currentUser={currentUser} />}
           {activePage === 'import' && <ImportPage tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} users={users} batches={activeBatches} setBatches={setBatches} currentUser={currentUser} notify={notify} />}
-          {activePage === 'reports' && <ReportsPage tasks={activeTasks} projects={projects} users={users} batches={activeBatches} />}
+          {activePage === 'reports' && <ReportsPage tasks={activeTasks} projects={projects} users={users} batches={activeBatches} savedViews={savedViews} setSavedViews={setSavedViews} />}
           {activePage === 'users' && currentUser.role === 'admin' && <UsersPage users={users} setUsers={setUsers} notify={notify} />}
         </div>
       </main>
@@ -355,10 +371,11 @@ function ChartCard({ title, subtitle, children }: { title: string; subtitle: str
   return <section className="chart-card"><div className="card-head"><div><h3>{title}</h3><p>{subtitle}</p></div><button className="icon-button"><MoreHorizontal size={18} /></button></div>{children}</section>
 }
 
-function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects, setBatches, users, onTaskClick, notify, currentUser }: {
+function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects, setBatches, users, savedViews, setSavedViews, onTaskClick, notify, currentUser }: {
   initialProjectId?: string
   tasks: Task[]; setTasks: React.Dispatch<React.SetStateAction<Task[]>>; projects: Project[]; setProjects: React.Dispatch<React.SetStateAction<Project[]>>;
-  setBatches: React.Dispatch<React.SetStateAction<ImportBatch[]>>; users: User[]; onTaskClick: (t: Task) => void; notify: (s: string, k?: 'success' | 'error') => void; currentUser: User
+  setBatches: React.Dispatch<React.SetStateAction<ImportBatch[]>>; users: User[]; savedViews: SavedView[]; setSavedViews: React.Dispatch<React.SetStateAction<SavedView[]>>;
+  onTaskClick: (t: Task) => void; notify: (s: string, k?: 'success' | 'error') => void; currentUser: User
 }) {
   const [projectId, setProjectId] = useState(initialProjectId || projects[0]?.id || '')
   const [view, setView] = useState<'board' | 'list' | 'manage'>('board')
@@ -367,6 +384,20 @@ function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects
   const [taskModal, setTaskModal] = useState(false)
   const [query, setQuery] = useState('')
   const projectTasks = tasks.filter(t => t.project_id === projectId && t.title.toLowerCase().includes(query.toLowerCase()))
+  const saveProjectView = () => {
+    const name = window.prompt('Nama Saved View')
+    if (!name?.trim()) return
+    setSavedViews(v => [...v, { id: `v${Date.now()}`, name: name.trim(), page: 'projects', projectId, query, boardView: view }])
+    notify(`Saved view "${name.trim()}" disimpan`)
+  }
+  const loadProjectView = (id: string) => {
+    const saved = savedViews.find(v => v.id === id)
+    if (!saved) return
+    setProjectId(saved.projectId || projects[0]?.id || '')
+    setQuery(saved.query || '')
+    setView(saved.boardView || 'board')
+    notify(`Saved view "${saved.name}" dimuat`)
+  }
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
   const onDragEnd = (e: DragEndEvent) => {
     const status = e.over?.id as Status
@@ -469,6 +500,8 @@ function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects
     <div className="project-toolbar">
       <select value={projectId} onChange={e => setProjectId(e.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name} · {p.key_prefix}</option>)}</select>
       <div className="toolbar-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Filter task..." /></div>
+      <select className="saved-view-select" value="" onChange={e => e.target.value && loadProjectView(e.target.value)}><option value="">Saved Views</option>{savedViews.filter(v => v.page === 'projects').map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
+      <button className="secondary" onClick={saveProjectView}><Settings size={15} />Simpan View</button>
       <div className="segmented"><button className={view === 'board' ? 'active' : ''} onClick={() => setView('board')}><FolderKanban size={16} />Board</button><button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')}><List size={16} />List</button>{currentUser.role !== 'member' && <button className={view === 'manage' ? 'active' : ''} onClick={() => setView('manage')}><Settings size={16} />Kelola</button>}</div>
     </div>
     {view === 'manage' ? <div className="table-card"><table><thead><tr><th>Proyek</th><th>Description</th><th>Key</th><th>Total Task</th><th>Dibuat</th><th>Aksi</th></tr></thead><tbody>{projects.map(p => <tr key={p.id}><td><b>{p.name}</b></td><td className="description-cell">{p.description || '—'}</td><td><span className="key-chip">{p.key_prefix}</span></td><td>{tasks.filter(t => t.project_id === p.id).length}</td><td>{p.created_at}</td><td><div className="row-actions"><button className="secondary" onClick={() => setProjectModal(p)}>Edit</button><button className="secondary" onClick={() => setDuplicateProject(p)}><Copy size={14} />Duplicate</button><button className="danger-text" onClick={() => deleteProject(p)}>Hapus</button></div></td></tr>)}</tbody></table></div> :
@@ -807,7 +840,9 @@ function downloadTemplate() {
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Template'); XLSX.writeFile(wb, 'planora-template.xlsx')
 }
 
-function ReportsPage({ tasks, projects, users, batches }: { tasks: Task[]; projects: Project[]; users: User[]; batches: ImportBatch[] }) {
+function ReportsPage({ tasks, projects, users, batches, savedViews, setSavedViews }: {
+  tasks: Task[]; projects: Project[]; users: User[]; batches: ImportBatch[]; savedViews: SavedView[]; setSavedViews: React.Dispatch<React.SetStateAction<SavedView[]>>
+}) {
   const [tab, setTab] = useState<'progress'|'risk'|'audit'>('progress')
   const [project, setProject] = useState('all')
   const [owner, setOwner] = useState('all')
@@ -832,6 +867,21 @@ function ReportsPage({ tasks, projects, users, batches }: { tasks: Task[]; proje
   const resetFilters = () => {
     setProject('all'); setOwner('all'); setPriority('all'); setStatus('all')
     setFromDate(''); setToDate(''); setBatch('all')
+  }
+  const saveReportView = () => {
+    const name = window.prompt('Nama Saved View')
+    if (!name?.trim()) return
+    setSavedViews(v => [...v, {
+      id: `v${Date.now()}`, name: name.trim(), page: 'reports', projectId: selectedProject,
+      owner, priority, status, fromDate, toDate, batch,
+    }])
+  }
+  const loadReportView = (id: string) => {
+    const saved = savedViews.find(v => v.id === id)
+    if (!saved) return
+    setProject(saved.projectId || 'all'); setOwner(saved.owner || 'all'); setPriority(saved.priority || 'all')
+    setStatus(saved.status || 'all'); setFromDate(saved.fromDate || ''); setToDate(saved.toDate || '')
+    setBatch(saved.batch || 'all')
   }
   const printProject = (project: Project) => {
     const projectTasks = liveTasks.filter(t => t.project_id === project.id)
@@ -923,6 +973,8 @@ function ReportsPage({ tasks, projects, users, batches }: { tasks: Task[]; proje
       <label className="date-filter">Dari<input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} /></label>
       <label className="date-filter">Sampai<input type="date" value={toDate} onChange={e => setToDate(e.target.value)} /></label>
       <button className="secondary reset-filter" onClick={resetFilters}><RotateCcw size={14} />Reset</button>
+      <select className="saved-view-select" value="" onChange={e => e.target.value && loadReportView(e.target.value)}><option value="">Saved Views</option>{savedViews.filter(v => v.page === 'reports').map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
+      <button className="secondary" onClick={saveReportView}><Settings size={14} />Simpan View</button>
       <span className="filter-count">{filtered.length} task ditemukan</span>
     </div>
     <div className="tabs"><button className={tab==='progress'?'active':''} onClick={()=>setTab('progress')}>Project Progress Summary</button><button className={tab==='risk'?'active':''} onClick={()=>setTab('risk')}>Overdue & At-Risk</button><button className={tab==='audit'?'active':''} onClick={()=>setTab('audit')}>Import Batch Audit</button></div>
