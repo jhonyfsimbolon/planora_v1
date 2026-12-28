@@ -4,7 +4,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import {
-  AlertCircle, BarChart3, Bell, CalendarDays, CheckCircle2, ClipboardList, Copy,
+  AlertCircle, BarChart3, Bell, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Copy,
   Download, FileSpreadsheet, FolderKanban, LayoutDashboard, List, LogOut, Menu,
   MoreHorizontal, Plus, Printer, RotateCcw, Search, Settings, ShieldCheck,
   Moon, Sparkles, Sun, Upload, UserRound, Users, X,
@@ -636,6 +636,8 @@ function TaskDrawer({ task, tasks, setTasks, projects, users, currentUser, onClo
   const [draft, setDraft] = useState(task)
   const [comment, setComment] = useState('')
   const [checklistText, setChecklistText] = useState('')
+  const [watchersOpen, setWatchersOpen] = useState(false)
+  const [dependenciesOpen, setDependenciesOpen] = useState(false)
   const canEditDetails = currentUser.role !== 'member'
   const save = () => {
     const changed = task.status === draft.status
@@ -725,8 +727,18 @@ function TaskDrawer({ task, tasks, setTasks, projects, users, currentUser, onClo
       <label>Estimasi waktu (jam)<input type="number" min="0" step="0.5" value={draft.estimate_hours ?? ''} disabled={!canEditDetails} onChange={e => updateNumber('estimate_hours', e.target.value)} placeholder="Contoh: 8" /></label>
       <label>Label / Tag<input value={(draft.labels || []).join(', ')} disabled={!canEditDetails} onChange={e => setDraft(v => ({ ...v, labels: e.target.value.split(',').map(s => s.trim()).filter(Boolean) }))} placeholder="frontend, urgent" /></label>
     </div>
-    <div className="task-section"><h4>Watchers</h4><div className="option-grid">{users.filter(u => u.is_active).map(user => <label key={user.id} className="option-check"><input type="checkbox" checked={(draft.watchers || []).includes(user.id)} disabled={!canEditDetails} onChange={() => toggleArrayValue('watchers', user.id)} /><span>{user.name}</span></label>)}</div></div>
-    <div className="task-section"><h4>Task Dependencies</h4><div className="option-grid">{tasks.filter(t => t.id !== draft.id).map(task => <label key={task.id} className="option-check"><input type="checkbox" checked={(draft.dependencies || []).includes(task.id)} disabled={!canEditDetails} onChange={() => toggleArrayValue('dependencies', task.id)} /><span><b>{task.task_key}</b> · {task.title}</span></label>)}</div></div>
+    <div className={`task-section collapsible ${watchersOpen ? 'open' : ''}`}>
+      <button className="section-toggle" type="button" aria-expanded={watchersOpen} onClick={() => setWatchersOpen(v => !v)}>
+        <span><b>Watchers</b><small>{(draft.watchers || []).length} dipilih</small></span><ChevronDown size={18} />
+      </button>
+      {watchersOpen && <div className="option-grid">{users.filter(u => u.is_active).map(user => <label key={user.id} className="option-check"><input type="checkbox" checked={(draft.watchers || []).includes(user.id)} disabled={!canEditDetails} onChange={() => toggleArrayValue('watchers', user.id)} /><span>{user.name}</span></label>)}</div>}
+    </div>
+    <div className={`task-section collapsible ${dependenciesOpen ? 'open' : ''}`}>
+      <button className="section-toggle" type="button" aria-expanded={dependenciesOpen} onClick={() => setDependenciesOpen(v => !v)}>
+        <span><b>Task Dependencies</b><small>{(draft.dependencies || []).length} dipilih</small></span><ChevronDown size={18} />
+      </button>
+      {dependenciesOpen && <div className="option-grid">{tasks.filter(t => t.id !== draft.id).map(task => <label key={task.id} className="option-check"><input type="checkbox" checked={(draft.dependencies || []).includes(task.id)} disabled={!canEditDetails} onChange={() => toggleArrayValue('dependencies', task.id)} /><span><b>{task.task_key}</b> · {task.title}</span></label>)}</div>}
+    </div>
     <div className="history"><h4>Riwayat Status</h4><div><span className="timeline-dot" /><p><b>Task dibuat</b><small>{new Date(draft.created_at).toLocaleString('id-ID')}</small></p></div>{(draft.status_history || []).map(event => <div key={`${event.status}-${event.at}`}><span className={`timeline-dot ${event.status === 'Done' ? 'done' : ''}`} /><p><b>{event.status === 'In Progress' ? 'Mulai dikerjakan' : event.status === 'Done' ? 'Diselesaikan' : event.status}</b><small>{new Date(event.at).toLocaleString('id-ID')} · {event.status === 'In Progress' ? 'started_at' : event.status === 'Done' ? 'completed_at' : 'status_at'}</small></p></div>)}</div>
     <div className="task-section"><h4>Checklist / Subtask</h4>{(draft.checklist || []).length > 0 && <div className="checklist-progress"><span><b>{(draft.checklist || []).filter(i => i.done).length}/{(draft.checklist || []).length}</b> selesai</span><div><i style={{ width: `${(draft.checklist || []).length ? (draft.checklist || []).filter(i => i.done).length / (draft.checklist || []).length * 100 : 0}%` }} /></div></div>}{(draft.checklist || []).map(item => <div className="checklist-item" key={item.id}><input type="checkbox" checked={item.done} onChange={() => toggleChecklistItem(item.id)} /><span className={item.done ? 'done' : ''}>{item.text}</span><button type="button" onClick={() => removeChecklistItem(item.id)}><X size={14} /></button></div>)}<div className="checklist-form"><input value={checklistText} onChange={e => setChecklistText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addChecklistItem() } }} placeholder="Tambahkan checklist..." /><button className="secondary" type="button" onClick={addChecklistItem}><Plus size={15} />Tambah</button></div></div>
     <div className="task-section"><h4>Komentar</h4>{(draft.comments || []).map(item => <div className="comment-item" key={item.id}><div className="avatar tiny">{item.author_name.slice(0, 1)}</div><div><b>{item.author_name}</b><small>{new Date(item.created_at).toLocaleString('id-ID')}</small><p>{item.text}</p></div></div>)}<div className="comment-form"><textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Tulis komentar..." /><button className="primary" type="button" onClick={addComment}>Tambah Komentar</button></div></div>
