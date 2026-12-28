@@ -19,8 +19,19 @@
 main { margin-left:250px; width:calc(100% - 250px); min-height:100vh }
 .topbar { height:70px; background:#fff; border-bottom:1px solid var(--border); display:flex; align-items:center; padding:0 30px; position:sticky; top:0; z-index:20 }
 .topbar-search { width:360px; display:flex;align-items:center;gap:8px;color:#94a3b8 }
+.topbar-search { position:relative }
 .topbar-search input { border:0;width:100%;padding:8px;color:#334155 }
 .topbar-actions { margin-left:auto;display:flex;align-items:center;gap:10px }
+.global-search-results { position:absolute;left:0;top:42px;width:420px;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 14px 40px #0002;padding:6px;z-index:45 }
+.global-search-results button { width:100%;border:0;background:none;display:flex;gap:10px;align-items:center;text-align:left;padding:9px;border-radius:8px;color:#334155 }
+.global-search-results button:hover { background:#f8fafc }
+.global-search-results button>span:last-child { flex:1 }
+.global-search-results b,.global-search-results small { display:block }
+.global-search-results b { font-size:12px }
+.global-search-results small { color:#94a3b8;font-size:10px;margin-top:2px }
+.search-kind { width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#f0efff;color:#6c5ce7 }
+.search-kind.task { background:#ecfdf5;color:#047857 }.search-kind.user { background:#fff7ed;color:#c2410c }
+.search-empty { padding:18px;text-align:center;color:#94a3b8;font-size:11px }
 .topbar-actions { position:relative }
 .notification-button { position:relative }
 .notification-button>span { position:absolute;right:-2px;top:-2px;background:#ef4444;color:#fff;border-radius:10px;font-size:9px;min-width:16px;height:16px;display:grid;place-items:center;padding:0 4px }

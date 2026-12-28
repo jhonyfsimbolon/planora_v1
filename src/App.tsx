@@ -7,7 +7,7 @@ import {
   AlertCircle, BarChart3, Bell, CalendarDays, CheckCircle2, ClipboardList, Copy,
   Download, FileSpreadsheet, FolderKanban, LayoutDashboard, List, LogOut, Menu,
   MoreHorizontal, Plus, Printer, RotateCcw, Search, Settings, ShieldCheck,
-  Sparkles, Upload, Users, X,
+  Sparkles, Upload, UserRound, Users, X,
 } from 'lucide-react'
 import {
   DndContext, PointerSensor, closestCorners, useSensor, useSensors,
@@ -133,6 +133,9 @@ function App() {
   const [passwordModal, setPasswordModal] = useState(false)
   const [notificationOpen, setNotificationOpen] = useState(false)
   const [dismissedNotifications, setDismissedNotifications] = useState<string[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [targetProjectId, setTargetProjectId] = useState('')
   const activePage = currentUser && canAccessPage(currentUser.role, page) ? page : 'dashboard'
   const activeTasks = useMemo(() => tasks.filter(t => projects.some(p => p.id === t.project_id)), [tasks, projects])
   const activeBatches = useMemo(() => batches.map(batch => {
@@ -159,6 +162,20 @@ function App() {
       })
       .filter((item): item is NonNullable<typeof item> => !!item && !dismissedNotifications.includes(item.id))
   }, [activeTasks, currentUser, dismissedNotifications])
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    if (!query) return []
+    const projectResults = projects
+      .filter(p => `${p.name} ${p.key_prefix} ${p.description}`.toLowerCase().includes(query))
+      .map(p => ({ kind: 'project' as const, id: p.id, label: p.name, detail: `${p.key_prefix} · Project` }))
+    const taskResults = activeTasks
+      .filter(t => `${t.task_key} ${t.title} ${t.description}`.toLowerCase().includes(query))
+      .map(t => ({ kind: 'task' as const, id: t.id, label: t.title, detail: `${t.task_key} · Task` }))
+    const userResults = currentUser?.role === 'admin'
+      ? users.filter(u => `${u.name} ${u.email}`.toLowerCase().includes(query)).map(u => ({ kind: 'user' as const, id: u.id, label: u.name, detail: `${u.email} · ${u.role}` }))
+      : []
+    return [...projectResults, ...taskResults, ...userResults].slice(0, 10)
+  }, [searchQuery, projects, activeTasks, users, currentUser])
 
   useEffect(() => { localStorage.setItem('planora-users', JSON.stringify(users)) }, [users])
   useEffect(() => { localStorage.setItem('planora-projects', JSON.stringify(projects)) }, [projects])
@@ -235,7 +252,20 @@ function App() {
       <main>
         <header className="topbar">
           <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button>
-          <div className="topbar-search"><Search size={17} /><input placeholder="Cari task, proyek, atau orang..." /></div>
+          <div className="topbar-search"><Search size={17} /><input value={searchQuery} onFocus={() => setSearchOpen(true)} onChange={e => { setSearchQuery(e.target.value); setSearchOpen(true) }} placeholder="Cari task, proyek, atau orang..." />{searchOpen && searchQuery && <div className="global-search-results">{searchResults.length ? searchResults.map(result => <button key={`${result.kind}-${result.id}`} onMouseDown={e => e.preventDefault()} onClick={() => {
+            if (result.kind === 'task') {
+              const task = activeTasks.find(t => t.id === result.id)
+              if (task) setDrawerTask(task)
+              setPage('projects')
+            } else if (result.kind === 'project') {
+              setTargetProjectId(result.id)
+              setPage('projects')
+            } else if (result.kind === 'user') {
+              setPage('users')
+            }
+            setSearchOpen(false)
+            setSearchQuery('')
+          }}><span className={`search-kind ${result.kind}`}>{result.kind === 'task' ? <ClipboardList size={14} /> : result.kind === 'project' ? <FolderKanban size={14} /> : <UserRound size={14} />}</span><span><b>{result.label}</b><small>{result.detail}</small></span></button>) : <div className="search-empty">Tidak ada hasil untuk "{searchQuery}".</div>}</div>}</div>
           <div className="topbar-actions">
             <button className="icon-button notification-button" onClick={() => setNotificationOpen(v => !v)}><Bell size={19} />{reminderItems.length > 0 && <span>{reminderItems.length}</span>}</button>
             <button className="icon-button"><Settings size={19} /></button><div className="avatar small">{currentUser.name.slice(0, 1)}</div>
@@ -244,7 +274,7 @@ function App() {
         </header>
         <div className="content">
           {activePage === 'dashboard' && <Dashboard tasks={activeTasks} projects={projects} users={users} />}
-          {activePage === 'projects' && <ProjectsPage tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} setBatches={setBatches} users={users} onTaskClick={setDrawerTask} notify={notify} currentUser={currentUser} />}
+          {activePage === 'projects' && <ProjectsPage key={targetProjectId} initialProjectId={targetProjectId} tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} setBatches={setBatches} users={users} onTaskClick={setDrawerTask} notify={notify} currentUser={currentUser} />}
           {activePage === 'import' && <ImportPage tasks={activeTasks} setTasks={setTasks} projects={projects} setProjects={setProjects} users={users} batches={activeBatches} setBatches={setBatches} currentUser={currentUser} notify={notify} />}
           {activePage === 'reports' && <ReportsPage tasks={activeTasks} projects={projects} users={users} batches={activeBatches} />}
           {activePage === 'users' && currentUser.role === 'admin' && <UsersPage users={users} setUsers={setUsers} notify={notify} />}
@@ -325,11 +355,12 @@ function ChartCard({ title, subtitle, children }: { title: string; subtitle: str
   return <section className="chart-card"><div className="card-head"><div><h3>{title}</h3><p>{subtitle}</p></div><button className="icon-button"><MoreHorizontal size={18} /></button></div>{children}</section>
 }
 
-function ProjectsPage({ tasks, setTasks, projects, setProjects, setBatches, users, onTaskClick, notify, currentUser }: {
+function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects, setBatches, users, onTaskClick, notify, currentUser }: {
+  initialProjectId?: string
   tasks: Task[]; setTasks: React.Dispatch<React.SetStateAction<Task[]>>; projects: Project[]; setProjects: React.Dispatch<React.SetStateAction<Project[]>>;
   setBatches: React.Dispatch<React.SetStateAction<ImportBatch[]>>; users: User[]; onTaskClick: (t: Task) => void; notify: (s: string, k?: 'success' | 'error') => void; currentUser: User
 }) {
-  const [projectId, setProjectId] = useState(projects[0]?.id || '')
+  const [projectId, setProjectId] = useState(initialProjectId || projects[0]?.id || '')
   const [view, setView] = useState<'board' | 'list' | 'manage'>('board')
   const [projectModal, setProjectModal] = useState<Project | 'new' | null>(null)
   const [duplicateProject, setDuplicateProject] = useState<Project | null>(null)
