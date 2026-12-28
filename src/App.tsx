@@ -39,7 +39,7 @@ interface SavedView {
   page: 'projects' | 'reports'
   projectId?: string
   query?: string
-  boardView?: 'board' | 'list' | 'manage'
+  boardView?: 'dashboard' | 'board' | 'list' | 'manage'
   owner?: string
   priority?: string
   status?: string
@@ -378,12 +378,13 @@ function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects
   onTaskClick: (t: Task) => void; notify: (s: string, k?: 'success' | 'error') => void; currentUser: User
 }) {
   const [projectId, setProjectId] = useState(initialProjectId || projects[0]?.id || '')
-  const [view, setView] = useState<'board' | 'list' | 'manage'>('board')
+  const [view, setView] = useState<'dashboard' | 'board' | 'list' | 'manage'>('board')
   const [projectModal, setProjectModal] = useState<Project | 'new' | null>(null)
   const [duplicateProject, setDuplicateProject] = useState<Project | null>(null)
   const [taskModal, setTaskModal] = useState(false)
   const [query, setQuery] = useState('')
   const projectTasks = tasks.filter(t => t.project_id === projectId && t.title.toLowerCase().includes(query.toLowerCase()))
+  const selectedProjectTasks = tasks.filter(t => t.project_id === projectId)
   const saveProjectView = () => {
     const name = window.prompt('Nama Saved View')
     if (!name?.trim()) return
@@ -502,9 +503,10 @@ function ProjectsPage({ initialProjectId, tasks, setTasks, projects, setProjects
       <div className="toolbar-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Filter task..." /></div>
       <select className="saved-view-select" value="" onChange={e => e.target.value && loadProjectView(e.target.value)}><option value="">Saved Views</option>{savedViews.filter(v => v.page === 'projects').map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
       <button className="secondary" onClick={saveProjectView}><Settings size={15} />Simpan View</button>
-      <div className="segmented"><button className={view === 'board' ? 'active' : ''} onClick={() => setView('board')}><FolderKanban size={16} />Board</button><button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')}><List size={16} />List</button>{currentUser.role !== 'member' && <button className={view === 'manage' ? 'active' : ''} onClick={() => setView('manage')}><Settings size={16} />Kelola</button>}</div>
+      <div className="segmented"><button className={view === 'dashboard' ? 'active' : ''} onClick={() => setView('dashboard')}><LayoutDashboard size={16} />Dashboard</button><button className={view === 'board' ? 'active' : ''} onClick={() => setView('board')}><FolderKanban size={16} />Board</button><button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')}><List size={16} />List</button>{currentUser.role !== 'member' && <button className={view === 'manage' ? 'active' : ''} onClick={() => setView('manage')}><Settings size={16} />Kelola</button>}</div>
     </div>
-    {view === 'manage' ? <div className="table-card"><table><thead><tr><th>Proyek</th><th>Description</th><th>Key</th><th>Total Task</th><th>Dibuat</th><th>Aksi</th></tr></thead><tbody>{projects.map(p => <tr key={p.id}><td><b>{p.name}</b></td><td className="description-cell">{p.description || '—'}</td><td><span className="key-chip">{p.key_prefix}</span></td><td>{tasks.filter(t => t.project_id === p.id).length}</td><td>{p.created_at}</td><td><div className="row-actions"><button className="secondary" onClick={() => setProjectModal(p)}>Edit</button><button className="secondary" onClick={() => setDuplicateProject(p)}><Copy size={14} />Duplicate</button><button className="danger-text" onClick={() => deleteProject(p)}>Hapus</button></div></td></tr>)}</tbody></table></div> :
+    {view === 'dashboard' ? <div className="project-dashboard"><Dashboard tasks={selectedProjectTasks} projects={projects.filter(p => p.id === projectId)} users={users} /></div> :
+      view === 'manage' ? <div className="table-card"><table><thead><tr><th>Proyek</th><th>Description</th><th>Key</th><th>Total Task</th><th>Dibuat</th><th>Aksi</th></tr></thead><tbody>{projects.map(p => <tr key={p.id}><td><b>{p.name}</b></td><td className="description-cell">{p.description || '—'}</td><td><span className="key-chip">{p.key_prefix}</span></td><td>{tasks.filter(t => t.project_id === p.id).length}</td><td>{p.created_at}</td><td><div className="row-actions"><button className="secondary" onClick={() => setProjectModal(p)}>Edit</button><button className="secondary" onClick={() => setDuplicateProject(p)}><Copy size={14} />Duplicate</button><button className="danger-text" onClick={() => deleteProject(p)}>Hapus</button></div></td></tr>)}</tbody></table></div> :
       view === 'board' ? <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={onDragEnd}><div className="kanban">{statusList.map(status => <KanbanColumn key={status} status={status} tasks={projectTasks.filter(t => t.status === status)} users={users} onTaskClick={onTaskClick} />)}</div></DndContext> :
       <div className="table-card"><table><thead><tr><th>Task</th><th>Project</th><th>Owner</th><th>Priority</th><th>Status</th><th>Due Date</th></tr></thead><tbody>{projectTasks.map(t => <tr key={t.id} onClick={() => onTaskClick(t)}><td><b>{t.task_key}</b><span>{t.title}</span></td><td>{projects.find(p => p.id === t.project_id)?.name}</td><td>{users.find(u => u.id === t.owner_id)?.name || 'Unassigned'}</td><td><Badge text={t.priority} kind="priority" /></td><td><Badge text={t.status} kind="status" /></td><td>{t.due_date}</td></tr>)}</tbody></table></div>}
     {projectModal && <ProjectModal project={projectModal === 'new' ? undefined : projectModal} onClose={() => setProjectModal(null)} onSave={saveProject} />}
